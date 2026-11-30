@@ -4,6 +4,10 @@ import AppKit
 import Combine
 import UserNotifications
 
+private final class StudyTimerPromptPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
 /// Holds the study session so it keeps running when the view moves between windows.
 final class StudyTimerManager: ObservableObject {
     static let shared = StudyTimerManager()
@@ -92,7 +96,7 @@ final class StudyTimerManager: ObservableObject {
         If you previously denied permission or no prompt appears, open System Settings → Notifications → CoolClockPresence. Turn on Allow Notifications, select Banners or Alerts, and enable Play sound for notification.
         """
         alert.addButton(withTitle: "Continue")
-        alert.runModal()
+        _ = runPositionedModal(alert)
     }
 
     func reset() {
@@ -127,6 +131,148 @@ final class StudyTimerManager: ObservableObject {
         } else {
             NotificationCenter.default.post(name: .openStudyTimerWindow, object: nil)
         }
+    }
+
+    /// Confirms user-initiated dismissal, then hides the timer wherever it is shown.
+    func requestClose() {
+        let wasAttached = isAttached
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = wasAttached ? "Remove Study Timer from the main clock?" : "Close Study Timer?"
+        alert.informativeText = "Your timer progress will be preserved. You can show it again from the menu bar."
+        alert.addButton(withTitle: wasAttached ? "Remove" : "Close")
+        alert.addButton(withTitle: "Cancel")
+
+        guard runPositionedModal(alert) == .alertFirstButtonReturn else { return }
+
+        if wasAttached {
+            isAttached = false
+        }
+        NotificationCenter.default.post(name: .closeStudyTimerWindow, object: nil)
+    }
+
+    /// Keeps modal alerts fully on-screen and, whenever space allows, out from under
+    /// the app's floating clocks and utility windows.
+    private func runPositionedModal(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        guard NSApp.modalWindow == nil else { return .cancel }
+        let alertWindow = StudyTimerPromptPanel(
+            contentRect: .zero,
+            styleMask: [.titled, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        alertWindow.title = alert.messageText
+        alertWindow.titleVisibility = .hidden
+        alertWindow.titlebarAppearsTransparent = true
+        alertWindow.isReleasedWhenClosed = false
+        alertWindow.hidesOnDeactivate = false
+        alertWindow.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        let buttons = alert.buttons.map(\.title)
+        let content = NSHostingView(rootView: VStack(alignment: .leading, spacing: 14) {
+            Text(alert.messageText)
+                .font(.headline)
+            Text(alert.informativeText)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                if buttons.count > 1 {
+                    Button(buttons[1]) { NSApp.stopModal(withCode: .alertSecondButtonReturn) }
+                        .keyboardShortcut(.cancelAction)
+                }
+                Button(buttons[0]) { NSApp.stopModal(withCode: .alertFirstButtonReturn) }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 360))
+        alertWindow.contentView = content
+        alertWindow.setContentSize(content.fittingSize)
+
+        guard let screen = alertScreen(for: alertWindow) else { return .cancel }
+        let visibleFrame = screen.visibleFrame.insetBy(dx: 16, dy: 16)
+        let occupiedFrames = NSApp.windows.compactMap { window -> NSRect? in
+            guard window !== alertWindow,
+                  window.isVisible,
+                  !window.isMiniaturized else { return nil }
+            return window.frame.intersection(visibleFrame).isEmpty ? nil : window.frame
+        }
+
+        let size = alertWindow.frame.size
+        let targetFrame = bestAlertFrame(
+            size: size,
+            visibleFrame: visibleFrame,
+            occupiedFrames: occupiedFrames,
+            preferredPoint: NSEvent.mouseLocation
+        )
+        let clockLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
+        let highestAppWindowLevel = NSApp.windows
+            .filter { $0 !== alertWindow && $0.isVisible }
+            .map(\.level.rawValue)
+            .max() ?? clockLevel
+        alertWindow.level = NSWindow.Level(rawValue: max(clockLevel, highestAppWindowLevel) + 1)
+        alertWindow.setFrame(targetFrame, display: false)
+        alertWindow.orderFrontRegardless()
+        alertWindow.makeKey()
+        defer { alertWindow.orderOut(nil) }
+        return NSApp.runModal(for: alertWindow)
+    }
+
+    private func alertScreen(for window: NSWindow) -> NSScreen? {
+        let mouseLocation = NSEvent.mouseLocation
+        return NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) })
+            ?? NSApp.keyWindow?.screen
+            ?? window.screen
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+    }
+
+    private func bestAlertFrame(
+        size: NSSize,
+        visibleFrame: NSRect,
+        occupiedFrames: [NSRect],
+        preferredPoint: NSPoint
+    ) -> NSRect {
+        let maxX = max(visibleFrame.minX, visibleFrame.maxX - size.width)
+        let maxY = max(visibleFrame.minY, visibleFrame.maxY - size.height)
+        let clampX: (CGFloat) -> CGFloat = { min(max($0, visibleFrame.minX), maxX) }
+        let clampY: (CGFloat) -> CGFloat = { min(max($0, visibleFrame.minY), maxY) }
+        let preferredOrigin = NSPoint(
+            x: clampX(preferredPoint.x - size.width / 2),
+            y: clampY(preferredPoint.y - size.height / 2)
+        )
+
+        var xOrigins = [visibleFrame.minX, maxX, preferredOrigin.x]
+        var yOrigins = [visibleFrame.minY, maxY, preferredOrigin.y]
+        for frame in occupiedFrames {
+            xOrigins.append(clampX(frame.minX - size.width - 12))
+            xOrigins.append(clampX(frame.maxX + 12))
+            yOrigins.append(clampY(frame.minY - size.height - 12))
+            yOrigins.append(clampY(frame.maxY + 12))
+        }
+
+        let candidates = xOrigins.flatMap { x in
+            yOrigins.map { y in NSRect(origin: NSPoint(x: x, y: y), size: size) }
+        }
+
+        return candidates.min { lhs, rhs in
+            alertFrameScore(lhs, occupiedFrames: occupiedFrames, preferredPoint: preferredPoint)
+                < alertFrameScore(rhs, occupiedFrames: occupiedFrames, preferredPoint: preferredPoint)
+        } ?? NSRect(origin: preferredOrigin, size: size)
+    }
+
+    private func alertFrameScore(
+        _ frame: NSRect,
+        occupiedFrames: [NSRect],
+        preferredPoint: NSPoint
+    ) -> CGFloat {
+        let overlapArea = occupiedFrames.reduce(CGFloat.zero) { total, occupied in
+            let intersection = frame.intersection(occupied)
+            return total + max(0, intersection.width) * max(0, intersection.height)
+        }
+        let distance = hypot(frame.midX - preferredPoint.x, frame.midY - preferredPoint.y)
+        // Any overlap is much more expensive than placing the alert farther away.
+        return overlapArea * 10_000 + distance
     }
 
     private func beginTicking() {
@@ -461,12 +607,10 @@ struct StudyTimerView: View {
             Divider()
             if isDetached {
                 Button("Attach to Main Clock") { manager.attach() }
-                Button("Close Study Timer") {
-                    NotificationCenter.default.post(name: .closeStudyTimerWindow, object: nil)
-                }
             } else {
                 Button("Separate from Main Clock") { manager.detach() }
             }
+            Button("Close Study Timer") { manager.requestClose() }
             Button("Reset Timer") { manager.reset() }
         }
     }

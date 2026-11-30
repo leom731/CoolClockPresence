@@ -478,6 +478,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             let placementTitle = self.studyTimerManager.isAttached ? "Separate from Main Clock" : "Attach to Main Clock"
             studyMenu.addItem(NSMenuItem(title: placementTitle, action: #selector(self.toggleStudyTimerAttachment), keyEquivalent: ""))
             studyMenu.addItem(NSMenuItem(title: "Show Study Timer", action: #selector(self.showStudyTimer), keyEquivalent: ""))
+            studyMenu.addItem(NSMenuItem(title: "Close Study Timer", action: #selector(self.requestCloseStudyTimer), keyEquivalent: ""))
             studyMenu.addItem(NSMenuItem(title: "Reset Study Timer", action: #selector(self.resetStudyTimer), keyEquivalent: ""))
             studyMenu.addItem(NSMenuItem(title: "Test Study Timer (10s Study / 5s Break)", action: #selector(self.testStudyTimerNotification), keyEquivalent: ""))
             let studyItem = NSMenuItem(title: "Study Timer", action: nil, keyEquivalent: "")
@@ -1717,6 +1718,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
 
     @objc func toggleStudyTimerAttachment() {
         studyTimerManager.isAttached ? studyTimerManager.detach() : studyTimerManager.attach()
+        updateMenuBarMenu()
+    }
+
+    @objc func requestCloseStudyTimer() {
+        studyTimerManager.requestClose()
         updateMenuBarMenu()
     }
 

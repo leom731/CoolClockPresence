@@ -664,6 +664,9 @@ struct ClockPresenceView: View {
                     Button("Show Study Timer") {
                         performMenuAction(#selector(AppDelegate.showStudyTimer))
                     }
+                    Button("Close Study Timer") {
+                        studyTimerManager.requestClose()
+                    }
                     Button("Reset Study Timer") {
                         studyTimerManager.reset()
                     }
@@ -1030,6 +1033,7 @@ class HoverControlView: NSView {
     private var trackingArea: NSTrackingArea?
     private var eventMonitor: Any?
     private var menuNotificationObservers: [NSObjectProtocol] = []
+    private var menuTrackingDepth = 0
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -1088,11 +1092,17 @@ class HoverControlView: NSView {
         menuNotificationObservers = [
             center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
                 guard let self else { return }
-                self.coordinator?.contextMenuChanged(isOpen: true, window: self.window)
+                self.menuTrackingDepth += 1
+                if self.menuTrackingDepth == 1 {
+                    self.coordinator?.contextMenuChanged(isOpen: true, window: self.window)
+                }
             },
             center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in
                 guard let self else { return }
-                self.coordinator?.contextMenuChanged(isOpen: false, window: self.window)
+                self.menuTrackingDepth = max(0, self.menuTrackingDepth - 1)
+                if self.menuTrackingDepth == 0 {
+                    self.coordinator?.contextMenuChanged(isOpen: false, window: self.window)
+                }
             }
         ]
     }
