@@ -26,6 +26,7 @@ final class StudyTimerManager: ObservableObject {
 
     let focusMinutes = 25
     let breakMinutes = 5
+    let finalStudyMinutesWithoutBreak = 30
     private var focusInterval: Int { isNotificationTest ? 10 : focusMinutes * 60 }
     private var breakInterval: Int { isNotificationTest ? 5 : breakMinutes * 60 }
     private var timer: Timer?
@@ -106,13 +107,23 @@ final class StudyTimerManager: ObservableObject {
         isRunning = false
         isBreak = false
         studySecondsRemaining = selectedMinutes * 60
-        intervalSecondsRemaining = min(focusInterval, studySecondsRemaining)
+        intervalSecondsRemaining = nextStudyInterval()
     }
 
     func skipBreak() {
         guard isBreak else { return }
         isBreak = false
-        intervalSecondsRemaining = min(focusInterval, studySecondsRemaining)
+        intervalSecondsRemaining = nextStudyInterval()
+    }
+
+    /// Keep the end of a session uninterrupted. If another standard focus block
+    /// would leave 30 minutes or less, fold that remainder into the final block.
+    private func nextStudyInterval() -> Int {
+        guard !isNotificationTest else { return min(focusInterval, studySecondsRemaining) }
+        let uninterruptedEnding = focusInterval + finalStudyMinutesWithoutBreak * 60
+        return studySecondsRemaining <= uninterruptedEnding
+            ? studySecondsRemaining
+            : min(focusInterval, studySecondsRemaining)
     }
 
     func attach() {
@@ -308,7 +319,7 @@ final class StudyTimerManager: ObservableObject {
         } else if intervalSecondsRemaining == 0 {
             isBreak.toggle()
             if isNotificationTest { studySecondsRemaining = focusInterval }
-            intervalSecondsRemaining = isBreak ? breakInterval : min(focusInterval, studySecondsRemaining)
+            intervalSecondsRemaining = isBreak ? breakInterval : nextStudyInterval()
             if isBreak {
                 if isNotificationTest && !hasSentTestNotification {
                     hasSentTestNotification = true
@@ -466,14 +477,25 @@ struct StudyTimerView: View {
     @StateObject private var settingsManager = ClockSettingsManager.shared
     let isDetached: Bool
 
+    private var studyBlocks: [Int] {
+        var remaining = manager.selectedMinutes
+        var blocks: [Int] = []
+        let uninterruptedEnding = manager.focusMinutes + manager.finalStudyMinutesWithoutBreak
+
+        while remaining > uninterruptedEnding {
+            blocks.append(manager.focusMinutes)
+            remaining -= manager.focusMinutes
+        }
+        if remaining > 0 { blocks.append(remaining) }
+        return blocks
+    }
+
     private var sessionPlan: String {
-        let fullBlocks = manager.selectedMinutes / manager.focusMinutes
-        let finalBlock = manager.selectedMinutes % manager.focusMinutes
-        return "\(fullBlocks) × \(manager.focusMinutes) min + \(finalBlock) min"
+        studyBlocks.map { "\($0) min" }.joined(separator: " + break + ")
     }
 
     private var plannedMinutes: Int {
-        let breaks = (manager.selectedMinutes - 1) / manager.focusMinutes
+        let breaks = max(0, studyBlocks.count - 1)
         return manager.selectedMinutes + breaks * manager.breakMinutes
     }
 
@@ -550,9 +572,13 @@ struct StudyTimerView: View {
                     }
 
                     VStack(spacing: 3) {
-                        Text("Study blocks · \(sessionPlan)")
+                        Text("Study plan · \(sessionPlan)")
                             .fontWeight(.semibold)
-                        Text("\(manager.breakMinutes)-min breaks between blocks · \(plannedMinutes) min total")
+                        if studyBlocks.count > 1 {
+                            Text("\(manager.breakMinutes)-min breaks between blocks · \(plannedMinutes) min total")
+                        } else {
+                            Text("No break · \(plannedMinutes) min total")
+                        }
                     }
                     .font(.system(size: 11))
                     .multilineTextAlignment(.center)
