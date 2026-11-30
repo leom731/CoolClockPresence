@@ -25,6 +25,11 @@ struct UnifiedWorldClocksView: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let availableHeight = max(0, geometry.size.height - 16)
+            let rowCount = CGFloat(max(1, min(locations.count, 3)))
+            let windowScale = min(max(0, geometry.size.width - 20) / 240, availableHeight / (68 * rowCount))
+            let currentScale = fontScale * windowScale
+
             ZStack {
                 if let photoID = settings.backgroundPhotoID {
                     BackgroundPhotoView(
@@ -44,13 +49,14 @@ struct UnifiedWorldClocksView: View {
                         ForEach(locations) { location in
                             DockedWorldClockView(
                                 location: location,
-                                scale: fontScale,
+                                scale: currentScale,
                                 onAddWorldClock: { showingPicker = true },
                                 onRedockToMainClock: { manager.dockClock(for: location.id) }
                             )
-                            .frame(maxWidth: .infinity, minHeight: 68 * fontScale)
+                            .frame(maxWidth: .infinity, minHeight: 68 * currentScale)
                         }
                     }
+                    .frame(minHeight: availableHeight)
                     .padding(.vertical, 8)
                     .padding(.horizontal, 10)
                 }

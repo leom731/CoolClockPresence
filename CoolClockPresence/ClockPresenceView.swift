@@ -19,7 +19,7 @@ struct ClockPresenceView: View {
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var settingsManager = ClockSettingsManager.shared
     @StateObject private var worldClockManager = WorldClockManager.shared
-    @StateObject private var studyTimerManager = StudyTimerManager.shared
+    private let studyTimerManager = StudyTimerManager.shared
     @AppStorage("windowPositionPreset") private var windowPositionPreset: String = ClockWindowPosition.topCenter.rawValue
 
     @State private var isHovering: Bool = false
@@ -400,7 +400,7 @@ struct ClockPresenceView: View {
                             .padding(.vertical, 4 * currentScale)
 
                         StudyTimerView(isDetached: false)
-                            .frame(maxWidth: .infinity, minHeight: 116 * currentScale)
+                            .frame(height: 116 * currentScale)
                     }
 
                     // Docked World Clocks
@@ -1101,7 +1101,22 @@ class HoverControlView: NSView {
                 guard let self else { return }
                 self.menuTrackingDepth = max(0, self.menuTrackingDepth - 1)
                 if self.menuTrackingDepth == 0 {
-                    self.coordinator?.contextMenuChanged(isOpen: false, window: self.window)
+                    // Submenu transitions can briefly end tracking before the next menu begins.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                        guard let self, self.menuTrackingDepth == 0,
+                              self.coordinator?.isContextMenuOpen == true else { return }
+                        self.coordinator?.contextMenuChanged(isOpen: false, window: self.window)
+                        guard let window = self.window else { return }
+                        let location = self.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+                        let isInside = self.bounds.contains(location)
+                        self.coordinator?.showResizeHints = isInside
+                        if isInside {
+                            self.coordinator?.mouseLocation = location
+                            self.coordinator?.pointerEntered(window: window)
+                        } else {
+                            self.coordinator?.pointerExited(window: window)
+                        }
+                    }
                 }
             }
         ]
@@ -1133,6 +1148,7 @@ class HoverControlView: NSView {
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
+        guard coordinator?.isContextMenuOpen != true else { return }
         coordinator?.showResizeHints = true
         coordinator?.isCommandKeyPressed = event.modifierFlags.contains(.command)
         updateMouseLocation(event)
@@ -1141,11 +1157,13 @@ class HoverControlView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
+        guard coordinator?.isContextMenuOpen != true else { return }
         updateMouseLocation(event)
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
+        guard coordinator?.isContextMenuOpen != true else { return }
         coordinator?.showResizeHints = false
         coordinator?.isCommandKeyPressed = event.modifierFlags.contains(.command)
         coordinator?.pointerExited(window: window)

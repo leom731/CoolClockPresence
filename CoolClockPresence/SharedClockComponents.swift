@@ -311,13 +311,37 @@ struct BackgroundPhotoView: View {
 
 // MARK: - Resize Edge Indicators
 
+struct ResizeHoverIndicators: View {
+    @State private var mouseLocation: CGPoint = .zero
+    @State private var showResizeHints = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            HoverAndWindowController(
+                isHovering: .constant(false),
+                isCommandKeyPressed: .constant(false),
+                isPremium: false,
+                disappearOnHover: false,
+                mouseLocation: $mouseLocation,
+                showResizeHints: $showResizeHints
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if showResizeHints {
+                ResizeEdgeIndicators(size: geometry.size, mouseLocation: mouseLocation)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 /// Visual indicators that appear near window edges to show where you can resize
 struct ResizeEdgeIndicators: View {
+    static let hitThickness: CGFloat = 20
     let size: CGSize
     let mouseLocation: CGPoint
 
-    // Increased from 8 to 20 to match the window's edge detection
-    private let edgeThickness: CGFloat = 20.0
+    private var edgeThickness: CGFloat { Self.hitThickness }
 
     private var isNearTop: Bool {
         mouseLocation.y >= size.height - edgeThickness

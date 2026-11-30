@@ -473,6 +473,47 @@ extension Notification.Name {
 }
 
 struct StudyTimerView: View {
+    let isDetached: Bool
+    private let manager = StudyTimerManager.shared
+    @State private var selectedMinutes = StudyTimerManager.shared.selectedMinutes
+
+    var body: some View {
+        StudyTimerContentView(isDetached: isDetached)
+            .onReceive(manager.$selectedMinutes.removeDuplicates()) { selectedMinutes = $0 }
+            .contextMenu {
+                Menu("Study Length") {
+                    durationMenuButton(30, title: "30 Minutes")
+                    durationMenuButton(60, title: "1 Hour")
+                    durationMenuButton(120, title: "2 Hours")
+                }
+                Divider()
+                if isDetached {
+                    Button("Attach to Main Clock") { manager.attach() }
+                } else {
+                    Button("Separate from Main Clock") { manager.detach() }
+                }
+                Button("Close Study Timer") { manager.requestClose() }
+                Button("Reset Timer") { manager.reset() }
+            }
+            .overlay {
+                if isDetached {
+                    ResizeHoverIndicators()
+                }
+            }
+    }
+
+    private func durationMenuButton(_ minutes: Int, title: String) -> some View {
+        Button {
+            manager.selectDuration(minutes)
+        } label: {
+            if selectedMinutes == minutes { Label(title, systemImage: "checkmark") }
+            else { Text(title) }
+        }
+    }
+}
+
+private struct StudyTimerContentView: View {
+    @State private var contentSize = CGSize(width: 240, height: 116)
     @StateObject private var manager = StudyTimerManager.shared
     @StateObject private var settingsManager = ClockSettingsManager.shared
     let isDetached: Bool
@@ -530,114 +571,132 @@ struct StudyTimerView: View {
         }
     }
 
+    private func scale(for size: CGSize) -> CGFloat {
+        min(size.width / max(1, contentSize.width), size.height / max(1, contentSize.height))
+    }
+
     private var timerFont: Font {
+        let fontSize: CGFloat = 44
         switch settings.fontDesign {
-        case "monospaced": return .system(size: 34, weight: .semibold, design: .monospaced)
-        case "serif": return .system(size: 34, weight: .semibold, design: .serif)
-        case "led": return .custom("DSEG7Classic-Bold", size: 34)
-        case "ultralight": return .system(size: 34, weight: .ultraLight)
-        case "thin": return .system(size: 34, weight: .thin)
-        case "light": return .system(size: 34, weight: .light)
-        case "medium": return .system(size: 34, weight: .medium)
-        case "bold": return .system(size: 34, weight: .bold)
-        case "heavy": return .system(size: 34, weight: .heavy)
-        case "black": return .system(size: 34, weight: .black)
-        default: return .system(size: 34, weight: .semibold, design: .rounded)
+        case "monospaced": return .system(size: fontSize, weight: .semibold, design: .monospaced)
+        case "serif": return .system(size: fontSize, weight: .semibold, design: .serif)
+        case "led": return .custom("DSEG7Classic-Bold", size: fontSize)
+        case "ultralight": return .system(size: fontSize, weight: .ultraLight)
+        case "thin": return .system(size: fontSize, weight: .thin)
+        case "light": return .system(size: fontSize, weight: .light)
+        case "medium": return .system(size: fontSize, weight: .medium)
+        case "bold": return .system(size: fontSize, weight: .bold)
+        case "heavy": return .system(size: fontSize, weight: .heavy)
+        case "black": return .system(size: fontSize, weight: .black)
+        default: return .system(size: fontSize, weight: .semibold, design: .rounded)
         }
     }
 
     var body: some View {
-        ZStack {
-            if isDetached {
-                if let photoID = settings.backgroundPhotoID {
-                    BackgroundPhotoView(
-                        photoID: photoID,
-                        opacity: settings.backgroundPhotoOpacity,
-                        aspectMode: settings.backgroundPhotoAspectMode
-                    )
+        GeometryReader { geometry in
+            let inset = isDetached ? ResizeEdgeIndicators.hitThickness : 8
+            let availableSize = CGSize(
+                width: max(0, geometry.size.width - 2 * inset),
+                height: max(0, geometry.size.height - 2 * inset)
+            )
+
+            Color.clear
+                .overlay(alignment: .topLeading) {
+                    let contentScale = scale(for: availableSize)
+                    timerContent()
+                        .fixedSize()
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: {
+                            contentSize = $0
+                        }
+                        .scaleEffect(contentScale, anchor: .topLeading)
+                        .frame(
+                            width: contentSize.width * contentScale,
+                            height: contentSize.height * contentScale,
+                            alignment: .topLeading
+                        )
+                        .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
                 }
-                GlassBackdrop(style: settings.glassStyle, adjustableOpacity: settings.adjustableBlackOpacity)
-            }
-
-            VStack(spacing: 8) {
-                if !manager.hasStarted {
-                    Text("STUDY TIMER")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundStyle(fontColor.opacity(0.9))
-
-                    HStack(spacing: 8) {
-                        durationButton(30, title: "30 min")
-                        durationButton(60, title: "1 hour")
-                        durationButton(120, title: "2 hours")
-                    }
-
-                    VStack(spacing: 3) {
-                        Text("Study plan · \(sessionPlan)")
-                            .fontWeight(.semibold)
-                        if studyBlocks.count > 1 {
-                            Text("\(manager.breakMinutes)-min breaks between blocks · \(plannedMinutes) min total")
-                        } else {
-                            Text("No break · \(plannedMinutes) min total")
+                .background {
+                    if isDetached {
+                        ZStack {
+                            if let photoID = settings.backgroundPhotoID {
+                                BackgroundPhotoView(
+                                    photoID: photoID,
+                                    opacity: settings.backgroundPhotoOpacity,
+                                    aspectMode: settings.backgroundPhotoAspectMode
+                                )
+                            }
+                            GlassBackdrop(style: settings.glassStyle, adjustableOpacity: settings.adjustableBlackOpacity)
                         }
                     }
-                    .font(.system(size: 11))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                } else {
-                    Text(manager.isNotificationTest ? "TEST · \(manager.phaseTitle.uppercased())" : manager.phaseTitle.uppercased())
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundStyle(fontColor.opacity(0.85))
-
-                    Text(format(manager.intervalSecondsRemaining))
-                        .font(timerFont)
-                        .monospacedDigit()
-                        .foregroundStyle(fontColor)
-
-                    Text(manager.isNotificationTest ? "10 s study · 5 s break · repeats" : "Study time left: \(format(manager.studySecondsRemaining))")
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundStyle(fontColor.opacity(0.75))
-
-                    if manager.studySecondsRemaining > 0 {
-                        Text(nextPhase)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
                 }
-
-                HStack(spacing: 12) {
-                    Button(manager.isRunning ? "Pause" : (manager.hasStarted ? "Resume" : "Start")) {
-                        manager.startOrPause()
-                    }
-                    .buttonStyle(.borderedProminent)
-
-                    if manager.hasStarted {
-                        Button("Reset") { manager.reset() }
-                            .buttonStyle(.bordered)
-                    }
-
-                    if manager.isBreak {
-                        Button("Skip Break") { manager.skipBreak() }
-                            .buttonStyle(.bordered)
-                    }
-                }
-                .controlSize(.small)
-            }
-            .padding(12)
         }
-        .contextMenu {
-            Menu("Study Length") {
-                durationMenuButton(30, title: "30 Minutes")
-                durationMenuButton(60, title: "1 Hour")
-                durationMenuButton(120, title: "2 Hours")
-            }
-            Divider()
-            if isDetached {
-                Button("Attach to Main Clock") { manager.attach() }
+    }
+
+    private func timerContent() -> some View {
+        VStack(spacing: 8) {
+            if !manager.hasStarted {
+                Text("STUDY TIMER")
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(fontColor.opacity(0.9))
+
+                HStack(spacing: 8) {
+                    durationButton(30, title: "30 min")
+                    durationButton(60, title: "1 hour")
+                    durationButton(120, title: "2 hours")
+                }
+
+                VStack(spacing: 3) {
+                    Text("Study plan · \(sessionPlan)")
+                        .fontWeight(.semibold)
+                    if studyBlocks.count > 1 {
+                        Text("\(manager.breakMinutes)-min breaks between blocks · \(plannedMinutes) min total")
+                    } else {
+                        Text("No break · \(plannedMinutes) min total")
+                    }
+                }
+                .font(.system(size: 11))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
             } else {
-                Button("Separate from Main Clock") { manager.detach() }
+                Text(manager.isNotificationTest ? "TEST · \(manager.phaseTitle.uppercased())" : manager.phaseTitle.uppercased())
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(fontColor.opacity(0.85))
+
+                Text(format(manager.intervalSecondsRemaining))
+                    .font(timerFont)
+                    .monospacedDigit()
+                    .foregroundStyle(fontColor)
+
+                Text(manager.isNotificationTest ? "10 s study · 5 s break · repeats" : "Study time left: \(format(manager.studySecondsRemaining))")
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(fontColor.opacity(0.75))
+
+                if manager.studySecondsRemaining > 0 {
+                    Text(nextPhase)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
             }
-            Button("Close Study Timer") { manager.requestClose() }
-            Button("Reset Timer") { manager.reset() }
+
+            HStack(spacing: 12) {
+                Button(manager.isRunning ? "Pause" : (manager.hasStarted ? "Resume" : "Start")) {
+                    manager.startOrPause()
+                }
+                .buttonStyle(.borderedProminent)
+
+                if manager.hasStarted {
+                    Button("Reset") { manager.reset() }
+                        .buttonStyle(.bordered)
+                }
+
+                if manager.isBreak {
+                    Button("Skip Break") { manager.skipBreak() }
+                        .buttonStyle(.bordered)
+                }
+            }
+            .font(.system(size: 13))
+            .controlSize(.small)
         }
     }
 
@@ -652,7 +711,7 @@ struct StudyTimerView: View {
         } label: {
             HStack(spacing: 4) {
                 if isSelected { Image(systemName: "checkmark") }
-                Text(title)
+                Text(title).fixedSize()
             }
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(isSelected ? Color.white : Color.primary)
@@ -664,13 +723,5 @@ struct StudyTimerView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private func durationMenuButton(_ minutes: Int, title: String) -> some View {
-        Button {
-            manager.selectDuration(minutes)
-        } label: {
-            if manager.selectedMinutes == minutes { Label(title, systemImage: "checkmark") }
-            else { Text(title) }
-        }
-    }
 }
 #endif

@@ -1739,7 +1739,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
 
         let panel = ActivatingPanel(
             contentRect: NSRect(x: 0, y: 0, width: 300, height: 190),
-            styleMask: [.nonactivatingPanel, .titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            styleMask: [.borderless, .nonactivatingPanel, .resizable],
             backing: .buffered,
             defer: false
         )
@@ -1752,23 +1752,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
-        panel.isMovableByWindowBackground = true
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
+        panel.isMovableByWindowBackground = false
         panel.hidesOnDeactivate = false
         panel.isRestorable = false
         panel.contentMinSize = CGSize(width: 240, height: 150)
         panel.contentMaxSize = CGSize(width: 520, height: 360)
-        panel.standardWindowButton(.closeButton)?.isHidden = true
-        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        panel.standardWindowButton(.zoomButton)?.isHidden = true
 
+        let contentView = NSView(frame: NSRect(origin: .zero, size: panel.frame.size))
         let hostingView = NSHostingView(rootView: StudyTimerView(isDetached: true))
+        hostingView.frame = contentView.bounds
+        hostingView.autoresizingMask = [.width, .height]
         hostingView.wantsLayer = true
         hostingView.layer?.cornerRadius = 40
         hostingView.layer?.cornerCurve = .continuous
         hostingView.layer?.masksToBounds = true
-        panel.contentView = hostingView
+        contentView.addSubview(hostingView)
+        panel.installResizeHitArea(in: contentView)
+        panel.contentView = contentView
         panel.center()
         panel.orderFrontRegardless()
         studyTimerWindow = panel
@@ -1976,7 +1976,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
-        panel.isMovableByWindowBackground = true
+        panel.isMovableByWindowBackground = false
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.hidesOnDeactivate = false
@@ -2254,13 +2254,46 @@ private final class ActivatingPanel: NSPanel {
         case none, left, right, top, bottom, topLeft, topRight, bottomLeft, bottomRight
     }
 
-    private let resizeHitThickness: CGFloat = 14.0
+    private let resizeHitThickness = ResizeEdgeIndicators.hitThickness
     private var dragStartLocation: NSPoint?
     private var windowOriginAtDragStart: NSPoint?
     private var resizeStartLocation: NSPoint?
     private var resizeStartFrame: NSRect?
     private var activeResizeRegion: ResizeRegion = .none
-    
+
+    func installResizeHitArea(in contentView: NSView) {
+        // Keep the resize band above the hosted content so it receives edge drags first.
+        let hitArea = ResizeHitView(frame: contentView.bounds)
+        hitArea.autoresizingMask = [.width, .height]
+        contentView.addSubview(hitArea, positioned: .above, relativeTo: nil)
+    }
+
+    private final class ResizeHitView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let panel = window as? ActivatingPanel,
+                  let superview,
+                  frame.contains(point),
+                  panel.resizeRegion(for: superview.convert(point, to: nil)) != .none else {
+                return nil
+            }
+            return self
+        }
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            window?.mouseDown(with: event)
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            window?.mouseDragged(with: event)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            window?.mouseUp(with: event)
+        }
+    }
+
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
@@ -2294,8 +2327,10 @@ private final class ActivatingPanel: NSPanel {
         let region = resizeRegion(for: locationInWindow)
         if region != .none {
             // Begin a custom resize so the hit area is larger than the default system border
+            dragStartLocation = nil
+            windowOriginAtDragStart = nil
             activeResizeRegion = region
-            resizeStartLocation = NSEvent.mouseLocation
+            resizeStartLocation = resizeLocation(for: event)
             resizeStartFrame = frame
             return
         }
@@ -2312,7 +2347,7 @@ private final class ActivatingPanel: NSPanel {
             if activeResizeRegion != .none,
                let resizeStartLocation,
                let resizeStartFrame {
-                let currentMouseLocation = NSEvent.mouseLocation
+                let currentMouseLocation = resizeLocation(for: event)
                 let dx = currentMouseLocation.x - resizeStartLocation.x
                 let dy = currentMouseLocation.y - resizeStartLocation.y
 
@@ -2323,7 +2358,9 @@ private final class ActivatingPanel: NSPanel {
                     dy: dy
                 )
 
-                setFrame(newFrame, display: true)
+                if newFrame != frame {
+                    setFrame(newFrame, display: true)
+                }
                 return
             }
             // No drag start recorded, let system handle
@@ -2353,6 +2390,11 @@ private final class ActivatingPanel: NSPanel {
         resizeStartLocation = nil
         activeResizeRegion = .none
         super.mouseUp(with: event)
+    }
+
+    private func resizeLocation(for event: NSEvent) -> NSPoint {
+        // Use the event's screen position even when resizing moves the window origin.
+        event.cgEvent?.unflippedLocation ?? convertPoint(toScreen: event.locationInWindow)
     }
     
     private func resizeRegion(for location: NSPoint) -> ResizeRegion {
