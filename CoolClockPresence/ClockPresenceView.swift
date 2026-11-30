@@ -19,6 +19,7 @@ struct ClockPresenceView: View {
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var settingsManager = ClockSettingsManager.shared
     @StateObject private var worldClockManager = WorldClockManager.shared
+    @StateObject private var studyTimerManager = StudyTimerManager.shared
     @AppStorage("windowPositionPreset") private var windowPositionPreset: String = ClockWindowPosition.topCenter.rawValue
 
     @State private var isHovering: Bool = false
@@ -246,6 +247,12 @@ struct ClockPresenceView: View {
         GeometryReader { geometry in
             let currentScale = scale(for: geometry.size)
             let strokeColor = outlineColorForBackground()
+            let mainClockHeight: CGFloat = 45 * currentScale
+            let batteryHeight: CGFloat = showBattery && purchaseManager.isPremium ? 35 * currentScale : 0
+            let verticalPadding: CGFloat = 12 * currentScale
+            let attachedTimerHeight: CGFloat = 136 * currentScale
+            let showsAttachedTimer = studyTimerManager.isAttached
+                && geometry.size.height >= mainClockHeight + batteryHeight + attachedTimerHeight + verticalPadding
             ZStack(alignment: .center) {
                 // Background photo layer (behind glass)
                 if let photoID = settingsManager.mainClockSettings.backgroundPhotoID {
@@ -385,16 +392,25 @@ struct ClockPresenceView: View {
                         .padding(.top, 4 * currentScale)
                     }
 
+                    // Attached study timer
+                    if showsAttachedTimer {
+                        Divider()
+                            .frame(height: 1)
+                            .background(Color.white.opacity(0.2))
+                            .padding(.vertical, 4 * currentScale)
+
+                        StudyTimerView(isDetached: false)
+                            .frame(maxWidth: .infinity, minHeight: 116 * currentScale)
+                    }
+
                     // Docked World Clocks
                     if !worldClockManager.dockedClocks.isEmpty {
                         // Calculate if we have enough space for world clocks without cutting off main clock
-                        let mainClockHeight: CGFloat = 45 * currentScale
-                        let batteryHeight: CGFloat = showBattery && purchaseManager.isPremium ? 35 * currentScale : 0
                         let dividerHeight: CGFloat = 20 * currentScale
                         let firstWorldClockHeight: CGFloat = 50 * currentScale
-                        let verticalPadding: CGFloat = 12 * currentScale
+                        let visibleTimerHeight: CGFloat = showsAttachedTimer ? attachedTimerHeight : 0
 
-                        let requiredHeight = mainClockHeight + batteryHeight + dividerHeight + firstWorldClockHeight + verticalPadding
+                        let requiredHeight = mainClockHeight + batteryHeight + visibleTimerHeight + dividerHeight + firstWorldClockHeight + verticalPadding
                         let hasEnoughSpace = geometry.size.height >= requiredHeight
 
                         if hasEnoughSpace {
@@ -431,7 +447,7 @@ struct ClockPresenceView: View {
                 }
                 .padding(.vertical, 6 * currentScale)
                 .padding(.horizontal, 10 * currentScale)
-                .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
             }
             .contentShape(Rectangle())
             .onDrop(of: ["com.coolclock.worldclock"], isTargeted: nil) { providers in
@@ -635,6 +651,27 @@ struct ClockPresenceView: View {
                 }
                 Divider()
 
+                Menu("Study Timer") {
+                    Button("30 Minutes") { selectStudyDuration(30) }
+                    Button("1 Hour") { selectStudyDuration(60) }
+                    Button("2 Hours") { selectStudyDuration(120) }
+
+                    Divider()
+
+                    Button(studyTimerManager.isAttached ? "Separate from Main Clock" : "Attach to Main Clock") {
+                        performMenuAction(#selector(AppDelegate.toggleStudyTimerAttachment))
+                    }
+                    Button("Show Study Timer") {
+                        performMenuAction(#selector(AppDelegate.showStudyTimer))
+                    }
+                    Button("Reset Study Timer") {
+                        studyTimerManager.reset()
+                    }
+                    Button("Test Study Timer (10s Study / 5s Break)") {
+                        performMenuAction(#selector(AppDelegate.testStudyTimerNotification))
+                    }
+                }
+
                 Menu("Photos") {
                     Button("Add Photo...") {
                         performMenuAction(#selector(AppDelegate.showPhotoPicker))
@@ -774,7 +811,20 @@ struct ClockPresenceView: View {
                 // Refresh view when docking state changes
                 timelineRefresh = UUID()
             }
+
+            NotificationCenter.default.addObserver(
+                forName: .studyTimerAttachmentChanged,
+                object: nil,
+                queue: .main
+            ) { _ in
+                timelineRefresh = UUID()
+            }
         }
+    }
+
+    private func selectStudyDuration(_ minutes: Int) {
+        studyTimerManager.selectDuration(minutes)
+        performMenuAction(#selector(AppDelegate.showStudyTimer))
     }
 
     @ViewBuilder
@@ -1016,7 +1066,10 @@ class HoverControlView: NSView {
             guard let self else { return event }
 
             if event.type == .flagsChanged {
-                self.coordinator?.isCommandKeyPressed = event.modifierFlags.contains(.command)
+                let commandPressed = event.modifierFlags.contains(.command)
+                guard let coordinator = self.coordinator,
+                      coordinator.isCommandKeyPressed != commandPressed else { return event }
+                coordinator.isCommandKeyPressed = commandPressed
             } else if event.window === self.window {
                 self.coordinator?.mouseButtonChanged(
                     isPressed: event.type == .leftMouseDown || event.type == .rightMouseDown,

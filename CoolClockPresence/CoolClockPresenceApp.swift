@@ -13,6 +13,7 @@ import AppKit
 import CoreText
 import UniformTypeIdentifiers
 import Combine
+import UserNotifications
 
 @main
 struct CoolClockPresenceApp: App {
@@ -62,7 +63,7 @@ struct CoolClockPresenceApp: App {
     }
 }
 
-class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
     var window: NSPanel?
     var onboardingWindow: NSWindow?
     var helpWindow: NSWindow?
@@ -72,6 +73,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     var manageWorldClocksWindow: NSWindow?
     var managePhotosWindow: NSWindow?
     var unifiedWorldClocksWindow: NSPanel?
+    var studyTimerWindow: NSPanel?
     private let defaults = UserDefaults.standard
     private var statusItem: NSStatusItem?
     private var lastKnownWindowPresetValue: String?
@@ -85,10 +87,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     private lazy var worldClockManager = WorldClockManager.shared
     private lazy var photoWindowManager = PhotoWindowManager.shared
     private lazy var settingsManager = ClockSettingsManager.shared
+    private lazy var studyTimerManager = StudyTimerManager.shared
     private let preDockWidthKey = "preDockWindowWidth"
     private let preDockHeightKey = "preDockWindowHeight"
     private var windowSizeBeforeDocking: CGSize?
     private var lastDockedCount: Int = 0
+    private var lastStudyTimerAttached = false
     private var didRestoreAuxWindows = false
     private let displayPositionStore = DisplayAwareWindowPositionStore.shared
     private var displayAwareWindows: [String: NSWindow] = [:]
@@ -139,6 +143,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        UNUserNotificationCenter.current().delegate = self
         // Hide Dock icon; control surface lives in the menu bar status item
         NSApp.setActivationPolicy(.accessory)
 
@@ -211,6 +216,27 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
 
         NotificationCenter.default.addObserver(
             self,
+            selector: #selector(showStudyTimerWindow),
+            name: .openStudyTimerWindow,
+            object: nil
+        )
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(closeStudyTimerWindow),
+            name: .closeStudyTimerWindow,
+            object: nil
+        )
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDockingChanged),
+            name: .studyTimerAttachmentChanged,
+            object: nil
+        )
+
+        NotificationCenter.default.addObserver(
+            self,
             selector: #selector(handleScreenParametersChanged),
             name: NSApplication.didChangeScreenParametersNotification,
             object: nil
@@ -236,6 +262,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         } else {
             showMainClock()
         }
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
     }
 
     /// Registers bundled fonts so the LED style renders even if not installed on the Mac.
@@ -432,6 +465,24 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             let worldClocksItem = NSMenuItem(title: "World Clocks", action: nil, keyEquivalent: "")
             worldClocksItem.submenu = worldClocksMenu
             menu.addItem(worldClocksItem)
+
+            let studyMenu = NSMenu()
+            for minutes in [30, 60, 120] {
+                let title = minutes == 30 ? "30 Minutes" : (minutes == 60 ? "1 Hour" : "2 Hours")
+                let item = NSMenuItem(title: title, action: #selector(self.startStudyTimer(_:)), keyEquivalent: "")
+                item.representedObject = minutes
+                item.state = self.studyTimerManager.selectedMinutes == minutes ? .on : .off
+                studyMenu.addItem(item)
+            }
+            studyMenu.addItem(NSMenuItem.separator())
+            let placementTitle = self.studyTimerManager.isAttached ? "Separate from Main Clock" : "Attach to Main Clock"
+            studyMenu.addItem(NSMenuItem(title: placementTitle, action: #selector(self.toggleStudyTimerAttachment), keyEquivalent: ""))
+            studyMenu.addItem(NSMenuItem(title: "Show Study Timer", action: #selector(self.showStudyTimer), keyEquivalent: ""))
+            studyMenu.addItem(NSMenuItem(title: "Reset Study Timer", action: #selector(self.resetStudyTimer), keyEquivalent: ""))
+            studyMenu.addItem(NSMenuItem(title: "Test Study Timer (10s Study / 5s Break)", action: #selector(self.testStudyTimerNotification), keyEquivalent: ""))
+            let studyItem = NSMenuItem(title: "Study Timer", action: nil, keyEquivalent: "")
+            studyItem.submenu = studyMenu
+            menu.addItem(studyItem)
             menu.addItem(NSMenuItem.separator())
 
             // Photos submenu
@@ -562,12 +613,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             if window == nil {
                 showMainClock()
             } else {
-                window?.makeKeyAndOrderFront(nil)
+                window?.orderFrontRegardless()
             }
             settingsManager.isMainClockVisible = true
             worldClockManager.showAllOpenWorldClocks()
             photoWindowManager.showAllOpenPhotos()
-            NSApp.activate(ignoringOtherApps: true)
         } else {
             window?.orderOut(nil)
             settingsManager.isMainClockVisible = false
@@ -582,11 +632,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             if window == nil {
                 showMainClock()
             } else {
-                window?.makeKeyAndOrderFront(nil)
+                window?.orderFrontRegardless()
             }
             settingsManager.isMainClockVisible = true
             worldClockManager.showAllOpenWorldClocks()
-            NSApp.activate(ignoringOtherApps: true)
         } else {
             window?.orderOut(nil)
             settingsManager.isMainClockVisible = false
@@ -1297,6 +1346,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     }
 
     private func showMainClock() {
+        if let window {
+            window.orderFrontRegardless()
+            settingsManager.isMainClockVisible = true
+            return
+        }
+
         // Restore saved window size or use defaults
         let savedWidth = defaults.double(forKey: "windowWidth")
         let savedHeight = defaults.double(forKey: "windowHeight")
@@ -1313,6 +1368,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
 
         // Configure panel to appear on all spaces including full screen (original working config)
         panel.title = "CoolClockPresence"
+        panel.activatesAppOnClick = false
         panel.isFloatingPanel = true
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.popUpMenuWindow)))
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -1382,7 +1438,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         }
 
         panel.orderFrontRegardless()
-        NSApp.activate(ignoringOtherApps: true)
         panel.delegate = self
         registerDisplayAwareWindow(panel, role: "main")
 
@@ -1582,12 +1637,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         guard let panel = window else { return }
 
         let dockedCount = worldClockManager.dockedClocks.count
+        let timerIsAttached = studyTimerManager.isAttached
         let baseMinHeight: CGFloat = 60
         let dockedClockHeight: CGFloat = 70  // Approximate height per docked clock (larger size)
+        let studyTimerHeight: CGFloat = timerIsAttached ? 145 : 0
         let minHeight = baseMinHeight + CGFloat(dockedCount) * dockedClockHeight
+        let preferredHeight = minHeight + studyTimerHeight
 
         // Remember the last undocked size right before we expand for the first docked clock
-        if dockedCount > 0 && lastDockedCount == 0 {
+        if (dockedCount > 0 && lastDockedCount == 0) || (timerIsAttached && !lastStudyTimerAttached) {
             capturePreDockSize(from: panel.frame.size)
         }
 
@@ -1601,7 +1659,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             let fallbackSize = CGSize(width: currentFrame.width, height: 100)
             let preDockSize = windowSizeBeforeDocking ?? storedPreDockSize() ?? fallbackSize
             let targetWidth = max(currentContentMin.width, preDockSize.width)
-            let targetHeight = max(minHeight, preDockSize.height)
+            let targetHeight = max(preferredHeight, preDockSize.height)
 
             // Only adjust if we're not already at the intended size
             if abs(currentFrame.width - targetWidth) > 0.5 || abs(currentFrame.height - targetHeight) > 0.5 {
@@ -1610,14 +1668,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
                 newFrame.origin.y = currentFrame.maxY - targetHeight  // Keep top edge in place
                 panel.setFrame(newFrame, display: true, animate: true)
             }
-        } else if lastDockedCount < dockedCount && currentFrame.height < minHeight {
+        } else if (lastDockedCount < dockedCount || (timerIsAttached && !lastStudyTimerAttached)) && currentFrame.height < preferredHeight {
             // Grow the window to fit NEWLY docked clocks if it's currently too small
             // Only expand when a NEW clock is docked (lastDockedCount < dockedCount), not on app launch
             var newFrame = currentFrame
-            newFrame.size.height = minHeight
-            newFrame.origin.y = currentFrame.maxY - minHeight  // Keep top edge in place
+            newFrame.size.height = preferredHeight
+            newFrame.origin.y = currentFrame.maxY - preferredHeight  // Keep top edge in place
             panel.setFrame(newFrame, display: true, animate: true)
-        } else if lastDockedCount > dockedCount && currentFrame.height > minHeight {
+        } else if (lastDockedCount > dockedCount || (!timerIsAttached && lastStudyTimerAttached)) && currentFrame.height > minHeight {
             // Shrink as docked clocks are removed while keeping the main clock position
             var newFrame = currentFrame
             newFrame.size.height = minHeight
@@ -1626,6 +1684,96 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         }
 
         lastDockedCount = dockedCount
+        lastStudyTimerAttached = timerIsAttached
+    }
+
+    // MARK: - Study Timer
+
+    @objc func testStudyTimerNotification() {
+        showStudyTimer()
+        Task {
+            await studyTimerManager.startNotificationTest()
+        }
+    }
+
+    @objc private func startStudyTimer(_ sender: NSMenuItem) {
+        guard let minutes = sender.representedObject as? Int else { return }
+        studyTimerManager.selectDuration(minutes)
+        showStudyTimer()
+        updateMenuBarMenu()
+    }
+
+    @objc func showStudyTimer() {
+        if studyTimerManager.isAttached {
+            showMainClock()
+        }
+        studyTimerManager.show()
+    }
+
+    @objc private func resetStudyTimer() {
+        studyTimerManager.reset()
+        updateMenuBarMenu()
+    }
+
+    @objc func toggleStudyTimerAttachment() {
+        studyTimerManager.isAttached ? studyTimerManager.detach() : studyTimerManager.attach()
+        updateMenuBarMenu()
+    }
+
+    @objc private func closeStudyTimerWindow() {
+        studyTimerWindow?.close()
+        studyTimerWindow = nil
+    }
+
+    @objc private func showStudyTimerWindow() {
+        if let studyTimerWindow {
+            studyTimerWindow.orderFrontRegardless()
+            return
+        }
+
+        let panel = ActivatingPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 300, height: 190),
+            styleMask: [.nonactivatingPanel, .titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        panel.title = "Study Timer"
+        panel.activatesAppOnClick = false
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.isFloatingPanel = true
+        panel.level = settingsManager.mainClockSettings.alwaysOnTop ? .floating : .normal
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = true
+        panel.isMovableByWindowBackground = true
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.hidesOnDeactivate = false
+        panel.isRestorable = false
+        panel.contentMinSize = CGSize(width: 240, height: 150)
+        panel.contentMaxSize = CGSize(width: 520, height: 360)
+        panel.standardWindowButton(.closeButton)?.isHidden = true
+        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        panel.standardWindowButton(.zoomButton)?.isHidden = true
+
+        let hostingView = NSHostingView(rootView: StudyTimerView(isDetached: true))
+        hostingView.wantsLayer = true
+        hostingView.layer?.cornerRadius = 40
+        hostingView.layer?.cornerCurve = .continuous
+        hostingView.layer?.masksToBounds = true
+        panel.contentView = hostingView
+        panel.center()
+        panel.orderFrontRegardless()
+        studyTimerWindow = panel
+
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: panel,
+            queue: .main
+        ) { [weak self] _ in
+            self?.studyTimerWindow = nil
+        }
     }
 
     // MARK: - World Clock Management
@@ -2094,6 +2242,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
 }
 
 private final class ActivatingPanel: NSPanel {
+    var activatesAppOnClick = true
+
     private enum ResizeRegion {
         case none, left, right, top, bottom, topLeft, topRight, bottomLeft, bottomRight
     }
@@ -2108,7 +2258,9 @@ private final class ActivatingPanel: NSPanel {
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
-            NSApp.activate(ignoringOtherApps: true)
+            if activatesAppOnClick {
+                NSApp.activate(ignoringOtherApps: true)
+            }
         default:
             break
         }
@@ -2116,7 +2268,7 @@ private final class ActivatingPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool {
-        true
+        activatesAppOnClick
     }
 
     override var acceptsMouseMovedEvents: Bool {
