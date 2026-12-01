@@ -32,8 +32,8 @@ struct HelpView: View {
             iconColor: .purple,
             title: "Customization",
             items: [
-                HelpItem(question: "How do I change the clock color?", answer: "Click the menu bar icon and select 'Font Color' to choose from available colors. Free colors include White and Green. Premium unlocks 10+ additional colors."),
-                HelpItem(question: "Can I change the font style?", answer: "Yes! Click the menu bar icon or right-click the clock and select 'Font Style'. Choose from 11 styles, including a Back to the Future time-circuit LED look, Rounded (default), Monospaced, Serif, and weights like Ultra Light, Thin, Bold, Heavy, and Black."),
+                HelpItem(question: "How do I change the clock color?", answer: "Click the menu bar icon or right-click the clock and choose Appearance > Font Color. Free colors include White and Green. Premium unlocks 10+ additional colors."),
+                HelpItem(question: "Can I change the font style?", answer: "Click the menu bar icon or right-click the clock and choose Appearance > Font Style. Choose from 11 styles, including a Back to the Future time-circuit LED look, Rounded (default), Monospaced, Serif, and weights like Ultra Light, Thin, Bold, Heavy, and Black."),
                 HelpItem(question: "Can I show battery level?", answer: "Yes! The 'Show Battery' feature is available with Premium. It displays your current battery level and charging status on the clock."),
                 HelpItem(question: "How do I keep the clock always on top?", answer: "Enable 'Always on Top' from the menu bar (Premium feature). This keeps the clock visible even when other windows are active.")
             ]
@@ -45,7 +45,7 @@ struct HelpView: View {
             items: [
                 HelpItem(question: "What is 'Always on Top'?", answer: "This Premium feature keeps the clock visible above all other windows, even in full-screen apps."),
                 HelpItem(question: "Does the clock remember my settings?", answer: "Yes! Your clock position, size, color, and all settings are automatically saved."),
-                HelpItem(question: "Can I hide the clock temporarily?", answer: "Yes, click 'Show Clock Window' in the menu bar to toggle visibility, or use the standard window controls.")
+                HelpItem(question: "Can I hide the clock temporarily?", answer: "Open the clock menu and choose Visibility > Hide Clock Window. To hide only the clocks and leave your photos visible, choose Visibility > Hide Clocks Only.")
             ]
         ),
         HelpSection(
@@ -72,8 +72,8 @@ struct HelpView: View {
             iconColor: .orange,
             title: "Troubleshooting",
             items: [
-                HelpItem(question: "The clock disappeared, how do I get it back?", answer: "Click the clock icon in the menu bar and select 'Show Clock Window' to make it visible again. If it fades while you're hovering, hold the ⌘ key to keep it visible and interact with it."),
-                HelpItem(question: "How do I reset my settings?", answer: "You can view the onboarding tutorial again from the menu bar by selecting 'Show Onboarding Again'."),
+                HelpItem(question: "The clock disappeared, how do I get it back?", answer: "Click the clock icon in the menu bar and choose Visibility > Show Clock Window or Visibility > Show Clocks Only. If the clock fades while you're hovering, hold the ⌘ key to keep it visible and interact with it."),
+                HelpItem(question: "How do I see the tutorial again?", answer: "Open the clock menu and choose Help & About > Show Onboarding Again."),
                 HelpItem(question: "The clock doesn't stay on top in full-screen", answer: "Make sure 'Always on Top' is enabled (Premium feature). The clock should appear on all desktops and spaces.")
             ]
         )

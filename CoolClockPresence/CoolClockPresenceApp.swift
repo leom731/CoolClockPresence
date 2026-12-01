@@ -349,22 +349,29 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             let isPremium = self.defaults.bool(forKey: "isPremiumUnlocked")
             let mainSettings = self.settingsManager.mainClockSettings
 
+            let visibilityMenu = NSMenu()
+
             // Show/Hide Clock Window
             let clockWindowTitle = self.isAnyClockOrPhotoWindowVisible() ? "Hide Clock Window" : "Show Clock Window"
             let showClockItem = NSMenuItem(title: clockWindowTitle, action: #selector(self.toggleClockWindow), keyEquivalent: "")
-            menu.addItem(showClockItem)
+            visibilityMenu.addItem(showClockItem)
 
             // Show/Hide Clocks Only
             let clocksOnlyTitle = self.isAnyClocksVisible() ? "Hide Clocks Only" : "Show Clocks Only"
             let showClocksOnlyItem = NSMenuItem(title: clocksOnlyTitle, action: #selector(self.toggleClocksOnly), keyEquivalent: "")
-            menu.addItem(showClocksOnlyItem)
+            visibilityMenu.addItem(showClocksOnlyItem)
 
             // Show/Hide Photos Only
             let photosOnlyTitle = self.isAnyPhotosVisible() ? "Hide Photos Only" : "Show Photos Only"
             let showPhotosOnlyItem = NSMenuItem(title: photosOnlyTitle, action: #selector(self.togglePhotosOnly), keyEquivalent: "")
-            menu.addItem(showPhotosOnlyItem)
+            visibilityMenu.addItem(showPhotosOnlyItem)
 
+            let visibilityItem = NSMenuItem(title: "Visibility", action: nil, keyEquivalent: "")
+            visibilityItem.submenu = visibilityMenu
+            menu.addItem(visibilityItem)
             menu.addItem(NSMenuItem.separator())
+
+            let appearanceMenu = NSMenu()
 
             // Font Color submenu
             let fontColorMenu = NSMenu()
@@ -391,8 +398,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
 
             let fontColorItem = NSMenuItem(title: "Font Color", action: nil, keyEquivalent: "")
             fontColorItem.submenu = fontColorMenu
-            menu.addItem(fontColorItem)
-            
+            appearanceMenu.addItem(fontColorItem)
+
             // Font Style submenu
             let fontStyleMenu = NSMenu()
             fontStyleMenu.addItem(self.createFontStyleMenuItem(title: "Rounded (Default)", fontName: "rounded"))
@@ -410,19 +417,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             
             let fontStyleItem = NSMenuItem(title: "Font Style", action: nil, keyEquivalent: "")
             fontStyleItem.submenu = fontStyleMenu
-            menu.addItem(fontStyleItem)
-            menu.addItem(NSMenuItem.separator())
+            appearanceMenu.addItem(fontStyleItem)
 
             // Glass Style submenu
             let glassStyleItem = NSMenuItem(title: "Glass Style", action: nil, keyEquivalent: "")
             glassStyleItem.submenu = self.makeGlassStyleMenu()
-            menu.addItem(glassStyleItem)
+            appearanceMenu.addItem(glassStyleItem)
 
             // Background Photo submenu
             let backgroundPhotoItem = NSMenuItem(title: "Background Photo", action: nil, keyEquivalent: "")
             backgroundPhotoItem.submenu = self.makeBackgroundPhotoMenu()
-            menu.addItem(backgroundPhotoItem)
-            menu.addItem(NSMenuItem.separator())
+            appearanceMenu.addItem(backgroundPhotoItem)
+
+            let appearanceItem = NSMenuItem(title: "Appearance", action: nil, keyEquivalent: "")
+            appearanceItem.submenu = appearanceMenu
+            menu.addItem(appearanceItem)
 
             // Clock position submenu
             let positionMenu = NSMenu()
@@ -483,7 +492,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             let studyItem = NSMenuItem(title: "Study Timer", action: nil, keyEquivalent: "")
             studyItem.submenu = studyMenu
             menu.addItem(studyItem)
-            menu.addItem(NSMenuItem.separator())
 
             // Photos submenu
             let photosMenu = NSMenu()
@@ -550,11 +558,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             settingsItem.target = self
             menu.addItem(settingsItem)
 
-            // About and other options
-            menu.addItem(NSMenuItem(title: "About CoolClockPresence", action: #selector(self.showAbout), keyEquivalent: ""))
-            menu.addItem(NSMenuItem(title: "Help", action: #selector(self.showHelpWindow), keyEquivalent: "?"))
-            menu.addItem(NSMenuItem.separator())
-            menu.addItem(NSMenuItem(title: "Show Onboarding Again", action: #selector(self.showOnboardingAgain), keyEquivalent: ""))
+            let helpMenu = NSMenu()
+            helpMenu.addItem(NSMenuItem(title: "Help", action: #selector(self.showHelpWindow), keyEquivalent: "?"))
+            helpMenu.addItem(NSMenuItem(title: "Show Onboarding Again", action: #selector(self.showOnboardingAgain), keyEquivalent: ""))
+            helpMenu.addItem(NSMenuItem(title: "About CoolClockPresence", action: #selector(self.showAbout), keyEquivalent: ""))
+            let helpItem = NSMenuItem(title: "Help & About", action: nil, keyEquivalent: "")
+            helpItem.submenu = helpMenu
+            menu.addItem(helpItem)
             menu.addItem(NSMenuItem.separator())
             menu.addItem(NSMenuItem(title: "Quit CoolClockPresence", action: #selector(self.quitApp), keyEquivalent: "q"))
 

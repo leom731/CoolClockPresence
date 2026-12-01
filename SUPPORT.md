@@ -10,7 +10,7 @@ For bug reports, feature requests, or general questions, please email us.
 ## Frequently Asked Questions
 
 ### How do I change the clock color?
-Right-click on the clock and select **Font Color**, then choose from 13+ available colors.
+Right-click on the clock and select **Appearance > Font Color**, then choose from 13+ available colors.
 
 ### How do I resize the clock?
 Click and drag from any **corner or edge** of the clock to resize it. Your size preference is automatically saved.
@@ -34,7 +34,7 @@ When your battery level reaches **20% or below**, the percentage indicator will 
 Right-click the clock and toggle **"Always on Top"** on or off.
 
 ### How do I see the tutorial again?
-Right-click the clock and select **"Show Onboarding Again"** to replay the interactive tutorial.
+Right-click the clock and select **Help & About > Show Onboarding Again** to replay the interactive tutorial.
 
 ### How do I quit the app?
 Right-click the clock and select **"Quit"**, or press **⌘Q**.
