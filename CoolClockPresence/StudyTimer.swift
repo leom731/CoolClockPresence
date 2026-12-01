@@ -40,6 +40,7 @@ final class StudyTimerManager: ObservableObject {
     @Published private(set) var intervalSecondsRemaining = 30 * 60
     @Published private(set) var isBreak = false
     @Published private(set) var isRunning = false
+    @Published private(set) var hasActiveSession = false
     @Published var isAttached: Bool {
         didSet {
             UserDefaults.standard.set(isAttached, forKey: "studyTimerAttached")
@@ -83,7 +84,7 @@ final class StudyTimerManager: ObservableObject {
     }
 
     var hasStarted: Bool {
-        isNotificationTest || isRunning || isBreak || studySecondsRemaining != plannedStudySeconds
+        hasActiveSession || studySecondsRemaining == 0
     }
 
     var phaseTitle: String {
@@ -91,9 +92,12 @@ final class StudyTimerManager: ObservableObject {
         return isBreak ? "Break" : "Study"
     }
 
-    func selectDuration(_ minutes: Int) {
+    @discardableResult
+    func selectDuration(_ minutes: Int) -> Bool {
+        guard !hasActiveSession else { return false }
         selectedMinutes = minutes
         reset()
+        return true
     }
 
     func startOrPause() {
@@ -101,6 +105,7 @@ final class StudyTimerManager: ObservableObject {
         if !isRunning { showNotificationSetupOnce() }
         isRunning.toggle()
         if isRunning {
+            hasActiveSession = true
             beginTicking()
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         } else {
@@ -109,6 +114,7 @@ final class StudyTimerManager: ObservableObject {
     }
 
     func startNotificationTest() async {
+        guard !hasActiveSession else { return }
         showNotificationSetupOnce()
         do {
             let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
@@ -116,6 +122,7 @@ final class StudyTimerManager: ObservableObject {
         } catch {
             NSLog("Study Timer: notification permission request failed: %@", String(describing: error))
         }
+        guard !hasActiveSession else { return }
         reset()
         isNotificationTest = true
         studySecondsRemaining = focusInterval
@@ -148,6 +155,7 @@ final class StudyTimerManager: ObservableObject {
         isBreak = false
         studySecondsRemaining = plannedStudySeconds
         intervalSecondsRemaining = nextStudyInterval()
+        hasActiveSession = false
     }
 
     func requestReset() {
@@ -362,6 +370,7 @@ final class StudyTimerManager: ObservableObject {
         if studySecondsRemaining == 0 && !isNotificationTest {
             isRunning = false
             stopTicking()
+            hasActiveSession = false
             notifySessionComplete()
         } else if intervalSecondsRemaining == 0 {
             isBreak.toggle()
@@ -523,14 +532,16 @@ struct StudyTimerView: View {
     let isDetached: Bool
     private let manager = StudyTimerManager.shared
     @State private var selectedMinutes = StudyTimerManager.shared.selectedMinutes
+    @State private var hasActiveSession = StudyTimerManager.shared.hasActiveSession
 
     var body: some View {
         StudyTimerContentView(isDetached: isDetached)
             .onReceive(manager.$selectedMinutes.removeDuplicates()) { selectedMinutes = $0 }
+            .onReceive(manager.$hasActiveSession.removeDuplicates()) { hasActiveSession = $0 }
             .contextMenu {
                 Menu("Session Length") {
-                    ForEach(StudyTimerPreset.all) { preset in
-                        durationMenuButton(preset.minutes, title: preset.menuTitle)
+                    StudyTimerDurationMenuItems(hasActiveSession: hasActiveSession, selectedMinutes: selectedMinutes) {
+                        manager.selectDuration($0)
                     }
                 }
                 Divider()
@@ -548,13 +559,29 @@ struct StudyTimerView: View {
                 }
             }
     }
+}
 
-    private func durationMenuButton(_ minutes: Int, title: String) -> some View {
-        Button {
-            manager.selectDuration(minutes)
-        } label: {
-            if selectedMinutes == minutes { Label(title, systemImage: "checkmark") }
-            else { Text(title) }
+struct StudyTimerDurationMenuItems: View {
+    let hasActiveSession: Bool
+    var selectedMinutes: Int? = nil
+    let selectDuration: (Int) -> Void
+
+    var body: some View {
+        ForEach(StudyTimerPreset.all) { preset in
+            if hasActiveSession {
+                // A text row becomes a native disabled menu item with no action.
+                Text(preset.menuTitle)
+            } else {
+                Button {
+                    selectDuration(preset.minutes)
+                } label: {
+                    if selectedMinutes == preset.minutes {
+                        Label(preset.menuTitle, systemImage: "checkmark")
+                    } else {
+                        Text(preset.menuTitle)
+                    }
+                }
+            }
         }
     }
 }

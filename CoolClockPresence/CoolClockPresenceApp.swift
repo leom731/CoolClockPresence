@@ -63,7 +63,7 @@ struct CoolClockPresenceApp: App {
     }
 }
 
-class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation, UNUserNotificationCenterDelegate {
     var window: NSPanel?
     var onboardingWindow: NSWindow?
     var helpWindow: NSWindow?
@@ -327,6 +327,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     func menuWillOpen(_ menu: NSMenu) {
         // Rebuild menu when it's about to open, so we can check modifier flags
         updateMenuBarMenu()
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(startStudyTimer(_:)) || menuItem.action == #selector(testStudyTimerNotification) {
+            return !studyTimerManager.hasActiveSession
+        }
+        return true
     }
 
     @objc private func handleDefaultsChange() {
@@ -1700,6 +1707,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     // MARK: - Study Timer
 
     @objc func testStudyTimerNotification() {
+        guard !studyTimerManager.hasActiveSession else { return }
         showStudyTimer()
         Task {
             await studyTimerManager.startNotificationTest()
@@ -1708,7 +1716,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
 
     @objc private func startStudyTimer(_ sender: NSMenuItem) {
         guard let minutes = sender.representedObject as? Int else { return }
-        studyTimerManager.selectDuration(minutes)
+        guard studyTimerManager.selectDuration(minutes) else { return }
         showStudyTimer()
         updateMenuBarMenu()
     }

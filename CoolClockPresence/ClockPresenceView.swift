@@ -31,6 +31,7 @@ struct ClockPresenceView: View {
     @State private var mouseLocation: CGPoint = .zero
     @State private var showResizeHints: Bool = false
     @State private var timelineRefresh: UUID = UUID()
+    @State private var hasActiveStudySession = StudyTimerManager.shared.hasActiveSession
 
     // Convenience accessors for settings
     private var fontColorName: String { settingsManager.mainClockSettings.fontColorName }
@@ -653,9 +654,7 @@ struct ClockPresenceView: View {
                 }
 
                 Menu("Study Timer") {
-                    ForEach(StudyTimerPreset.all) { preset in
-                        Button(preset.menuTitle) { selectStudyDuration(preset.minutes) }
-                    }
+                    StudyTimerDurationMenuItems(hasActiveSession: hasActiveStudySession, selectDuration: selectStudyDuration)
 
                     Divider()
 
@@ -671,8 +670,13 @@ struct ClockPresenceView: View {
                     Button("Reset Study Timer…") {
                         studyTimerManager.requestReset()
                     }
-                    Button("Test Study Timer (10s Study / 5s Break)") {
-                        performMenuAction(#selector(AppDelegate.testStudyTimerNotification))
+                    let testTitle = "Test Study Timer (10s Study / 5s Break)"
+                    if hasActiveStudySession {
+                        Text(testTitle)
+                    } else {
+                        Button(testTitle) {
+                            performMenuAction(#selector(AppDelegate.testStudyTimerNotification))
+                        }
                     }
                 }
 
@@ -796,6 +800,7 @@ struct ClockPresenceView: View {
         .animation(.easeInOut(duration: 0.2), value: isHovering)
         .animation(.easeInOut(duration: 0.2), value: isCommandKeyPressed)
         .animation(.easeInOut(duration: 0.2), value: clockOpacity)
+        .onReceive(studyTimerManager.$hasActiveSession.removeDuplicates()) { hasActiveStudySession = $0 }
         .onAppear {
             // Observe system clock changes to keep the clock synced
             NotificationCenter.default.addObserver(
@@ -828,7 +833,7 @@ struct ClockPresenceView: View {
     }
 
     private func selectStudyDuration(_ minutes: Int) {
-        studyTimerManager.selectDuration(minutes)
+        guard studyTimerManager.selectDuration(minutes) else { return }
         performMenuAction(#selector(AppDelegate.showStudyTimer))
     }
 
