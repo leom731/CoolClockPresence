@@ -12,9 +12,9 @@ private final class StudyTimerPromptPanel: NSPanel {
 final class StudyTimerManager: ObservableObject {
     static let shared = StudyTimerManager()
 
-    @Published var selectedMinutes = 30
+    @Published private(set) var selectedMinutes = 30
     @Published private(set) var studySecondsRemaining = 30 * 60
-    @Published private(set) var intervalSecondsRemaining = 25 * 60
+    @Published private(set) var intervalSecondsRemaining = 30 * 60
     @Published private(set) var isBreak = false
     @Published private(set) var isRunning = false
     @Published var isAttached: Bool {
@@ -24,9 +24,9 @@ final class StudyTimerManager: ObservableObject {
         }
     }
 
-    let focusMinutes = 25
+    private let focusMinutes = 25
     let breakMinutes = 5
-    let finalStudyMinutesWithoutBreak = 30
+    private let minimumFinalStudyMinutes = 30
     private var focusInterval: Int { isNotificationTest ? 10 : focusMinutes * 60 }
     private var breakInterval: Int { isNotificationTest ? 5 : breakMinutes * 60 }
     private var timer: Timer?
@@ -42,8 +42,25 @@ final class StudyTimerManager: ObservableObject {
         isAttached = UserDefaults.standard.object(forKey: "studyTimerAttached") as? Bool ?? true
     }
 
+    private var plannedBreakCount: Int {
+        // Budget full study-and-break cycles before the uninterrupted final block.
+        max(0, (selectedMinutes - minimumFinalStudyMinutes) / (focusMinutes + breakMinutes))
+    }
+
+    private var plannedStudySeconds: Int {
+        (selectedMinutes - plannedBreakCount * breakMinutes) * 60
+    }
+
+    private var finalStudyBlockMinutes: Int {
+        selectedMinutes - plannedBreakCount * (focusMinutes + breakMinutes)
+    }
+
+    var studyBlocks: [Int] {
+        Array(repeating: focusMinutes, count: plannedBreakCount) + [finalStudyBlockMinutes]
+    }
+
     var hasStarted: Bool {
-        isNotificationTest || isRunning || isBreak || studySecondsRemaining != selectedMinutes * 60
+        isNotificationTest || isRunning || isBreak || studySecondsRemaining != plannedStudySeconds
     }
 
     var phaseTitle: String {
@@ -106,7 +123,7 @@ final class StudyTimerManager: ObservableObject {
         hasSentTestNotification = false
         isRunning = false
         isBreak = false
-        studySecondsRemaining = selectedMinutes * 60
+        studySecondsRemaining = plannedStudySeconds
         intervalSecondsRemaining = nextStudyInterval()
     }
 
@@ -128,14 +145,9 @@ final class StudyTimerManager: ObservableObject {
         intervalSecondsRemaining = nextStudyInterval()
     }
 
-    /// Keep the end of a session uninterrupted. If another standard focus block
-    /// would leave 30 minutes or less, fold that remainder into the final block.
     private func nextStudyInterval() -> Int {
-        guard !isNotificationTest else { return min(focusInterval, studySecondsRemaining) }
-        let uninterruptedEnding = focusInterval + finalStudyMinutesWithoutBreak * 60
-        return studySecondsRemaining <= uninterruptedEnding
-            ? studySecondsRemaining
-            : min(focusInterval, studySecondsRemaining)
+        if isNotificationTest { return focusInterval }
+        return studySecondsRemaining > finalStudyBlockMinutes * 60 ? focusInterval : studySecondsRemaining
     }
 
     func attach() {
@@ -353,7 +365,7 @@ final class StudyTimerManager: ObservableObject {
         content.title = isNotificationTest ? "Study timer test" : "Study session complete"
         content.body = isNotificationTest
             ? "The first 10-second study block finished. A 5-second break follows."
-            : "You reached your \(selectedMinutes)-minute study goal."
+            : "You completed your \(selectedMinutes)-minute study session."
         let request = UNNotificationRequest(
             identifier: UUID().uuidString,
             content: content,
@@ -493,7 +505,7 @@ struct StudyTimerView: View {
         StudyTimerContentView(isDetached: isDetached)
             .onReceive(manager.$selectedMinutes.removeDuplicates()) { selectedMinutes = $0 }
             .contextMenu {
-                Menu("Study Length") {
+                Menu("Session Length") {
                     durationMenuButton(30, title: "30 Minutes")
                     durationMenuButton(60, title: "1 Hour")
                     durationMenuButton(120, title: "2 Hours")
@@ -529,28 +541,6 @@ private struct StudyTimerContentView: View {
     @StateObject private var manager = StudyTimerManager.shared
     @StateObject private var settingsManager = ClockSettingsManager.shared
     let isDetached: Bool
-
-    private var studyBlocks: [Int] {
-        var remaining = manager.selectedMinutes
-        var blocks: [Int] = []
-        let uninterruptedEnding = manager.focusMinutes + manager.finalStudyMinutesWithoutBreak
-
-        while remaining > uninterruptedEnding {
-            blocks.append(manager.focusMinutes)
-            remaining -= manager.focusMinutes
-        }
-        if remaining > 0 { blocks.append(remaining) }
-        return blocks
-    }
-
-    private var sessionPlan: String {
-        studyBlocks.map { "\($0) min" }.joined(separator: " + break + ")
-    }
-
-    private var plannedMinutes: Int {
-        let breaks = max(0, studyBlocks.count - 1)
-        return manager.selectedMinutes + breaks * manager.breakMinutes
-    }
 
     private var nextPhase: String {
         if manager.isBreak {
@@ -659,12 +649,18 @@ private struct StudyTimerContentView: View {
                 }
 
                 VStack(spacing: 3) {
-                    Text("Study plan · \(sessionPlan)")
+                    let blocks = manager.studyBlocks
+                    let blockDurations = blocks.map(String.init).joined(separator: " + ")
+                    let breakCount = max(0, blocks.count - 1)
+                    let totalMinutes = manager.selectedMinutes
+
+                    Text("Study plan · \(blockDurations) min")
                         .fontWeight(.semibold)
-                    if studyBlocks.count > 1 {
-                        Text("\(manager.breakMinutes)-min breaks between blocks · \(plannedMinutes) min total")
+                    if breakCount > 0 {
+                        let breakLabel = breakCount == 1 ? "break" : "breaks"
+                        Text("\(manager.breakMinutes)-min \(breakLabel) · \(totalMinutes) min total")
                     } else {
-                        Text("No break · \(plannedMinutes) min total")
+                        Text("No break · \(totalMinutes) min total")
                     }
                 }
                 .font(.system(size: 11))
