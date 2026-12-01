@@ -667,8 +667,8 @@ struct ClockPresenceView: View {
                     Button("Close Study Timer") {
                         studyTimerManager.requestClose()
                     }
-                    Button("Reset Study Timer") {
-                        studyTimerManager.reset()
+                    Button("Reset Study Timer…") {
+                        studyTimerManager.requestReset()
                     }
                     Button("Test Study Timer (10s Study / 5s Break)") {
                         performMenuAction(#selector(AppDelegate.testStudyTimerNotification))

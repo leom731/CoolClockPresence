@@ -479,7 +479,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             studyMenu.addItem(NSMenuItem(title: placementTitle, action: #selector(self.toggleStudyTimerAttachment), keyEquivalent: ""))
             studyMenu.addItem(NSMenuItem(title: "Show Study Timer", action: #selector(self.showStudyTimer), keyEquivalent: ""))
             studyMenu.addItem(NSMenuItem(title: "Close Study Timer", action: #selector(self.requestCloseStudyTimer), keyEquivalent: ""))
-            studyMenu.addItem(NSMenuItem(title: "Reset Study Timer", action: #selector(self.resetStudyTimer), keyEquivalent: ""))
+            studyMenu.addItem(NSMenuItem(title: "Reset Study Timer…", action: #selector(self.requestResetStudyTimer), keyEquivalent: ""))
             studyMenu.addItem(NSMenuItem(title: "Test Study Timer (10s Study / 5s Break)", action: #selector(self.testStudyTimerNotification), keyEquivalent: ""))
             let studyItem = NSMenuItem(title: "Study Timer", action: nil, keyEquivalent: "")
             studyItem.submenu = studyMenu
@@ -1711,9 +1711,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         studyTimerManager.show()
     }
 
-    @objc private func resetStudyTimer() {
-        studyTimerManager.reset()
-        updateMenuBarMenu()
+    @objc private func requestResetStudyTimer() {
+        studyTimerManager.requestReset()
     }
 
     @objc func toggleStudyTimerAttachment() {

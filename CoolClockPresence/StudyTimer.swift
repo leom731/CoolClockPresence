@@ -100,7 +100,7 @@ final class StudyTimerManager: ObservableObject {
         _ = runPositionedModal(alert)
     }
 
-    func reset() {
+    private func reset() {
         stopTicking()
         isNotificationTest = false
         hasSentTestNotification = false
@@ -108,6 +108,18 @@ final class StudyTimerManager: ObservableObject {
         isBreak = false
         studySecondsRemaining = selectedMinutes * 60
         intervalSecondsRemaining = nextStudyInterval()
+    }
+
+    func requestReset() {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Reset Study Timer?"
+        alert.informativeText = "Your current timer progress will be lost."
+        alert.addButton(withTitle: "Reset")
+        alert.addButton(withTitle: "Cancel")
+
+        guard runPositionedModal(alert, allowsDefaultAction: false) == .alertFirstButtonReturn else { return }
+        reset()
     }
 
     func skipBreak() {
@@ -164,7 +176,7 @@ final class StudyTimerManager: ObservableObject {
 
     /// Keeps modal alerts fully on-screen and, whenever space allows, out from under
     /// the app's floating clocks and utility windows.
-    private func runPositionedModal(_ alert: NSAlert) -> NSApplication.ModalResponse {
+    private func runPositionedModal(_ alert: NSAlert, allowsDefaultAction: Bool = true) -> NSApplication.ModalResponse {
         guard NSApp.modalWindow == nil else { return .cancel }
         let alertWindow = StudyTimerPromptPanel(
             contentRect: .zero,
@@ -192,7 +204,7 @@ final class StudyTimerManager: ObservableObject {
                         .keyboardShortcut(.cancelAction)
                 }
                 Button(buttons[0]) { NSApp.stopModal(withCode: .alertFirstButtonReturn) }
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(allowsDefaultAction ? .defaultAction : nil)
             }
         }
         .padding(24)
@@ -493,7 +505,7 @@ struct StudyTimerView: View {
                     Button("Separate from Main Clock") { manager.detach() }
                 }
                 Button("Close Study Timer") { manager.requestClose() }
-                Button("Reset Timer") { manager.reset() }
+                Button("Reset Timer…") { manager.requestReset() }
             }
             .overlay {
                 if isDetached {
@@ -686,8 +698,7 @@ private struct StudyTimerContentView: View {
                 .buttonStyle(.borderedProminent)
 
                 if manager.hasStarted {
-                    Button("Reset") { manager.reset() }
-                        .buttonStyle(.bordered)
+                    StudyTimerResetSlider(onRequestReset: manager.requestReset)
                 }
 
                 if manager.isBreak {
@@ -723,5 +734,71 @@ private struct StudyTimerContentView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
+}
+
+private struct StudyTimerResetSlider: View {
+    let onRequestReset: () -> Void
+
+    private let trackWidth: CGFloat = 142
+    private let handleSize: CGFloat = 24
+    private let handleColor = Color(red: 1, green: 0.69, blue: 0.18)
+    private let inset: CGFloat = 2
+    @GestureState private var offset: CGFloat = 0
+
+    private var travel: CGFloat { trackWidth - handleSize - 2 * inset }
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Capsule()
+                .fill(Color.primary.opacity(0.12))
+
+            Capsule()
+                .fill(handleColor.opacity(0.25))
+                .frame(width: offset + handleSize + 2 * inset)
+                .opacity(offset > 0 ? 1 : 0)
+
+            Text("Drag right to reset")
+                .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.9)
+                .frame(maxWidth: .infinity)
+                .padding(.leading, handleSize + 2 * inset)
+                .padding(.trailing, 8)
+                .opacity(1 - offset / travel)
+
+            Image(systemName: offset == travel ? "checkmark" : "arrow.right")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(width: handleSize, height: handleSize)
+                .background(handleColor, in: Circle())
+                .overlay {
+                    Circle().strokeBorder(.black.opacity(0.3), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+                .contentShape(Circle())
+                .gesture(
+                    DragGesture(minimumDistance: 5, coordinateSpace: .named("studyTimerResetTrack"))
+                        .updating($offset) { value, offset, _ in
+                            offset = min(max(value.translation.width, 0), travel)
+                        }
+                        .onEnded { value in
+                            if value.translation.width >= travel, abs(value.translation.height) <= handleSize {
+                                // Let SwiftUI finish the drag before the modal starts its event loop.
+                                DispatchQueue.main.async { onRequestReset() }
+                            }
+                        }
+                )
+                .offset(x: inset + offset)
+        }
+        .frame(width: trackWidth, height: handleSize + 2 * inset)
+        .coordinateSpace(name: "studyTimerResetTrack")
+        .environment(\.layoutDirection, .leftToRight)
+        .animation(offset == 0 ? .easeOut(duration: 0.18) : nil, value: offset)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Reset Timer")
+        .accessibilityHint("Activate to confirm a timer reset.")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, onRequestReset)
+    }
 }
 #endif
