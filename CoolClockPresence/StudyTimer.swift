@@ -4,6 +4,29 @@ import AppKit
 import Combine
 import UserNotifications
 
+struct StudyTimerPreset: Identifiable {
+    let minutes: Int
+    let menuTitle: String
+    let buttonTitle: String
+
+    var id: Int { minutes }
+
+    static let rows: [[Self]] = [
+        [
+            Self(minutes: 30, menuTitle: "30 Minutes", buttonTitle: "30 min"),
+            Self(minutes: 60, menuTitle: "1 Hour", buttonTitle: "1 hour"),
+            Self(minutes: 120, menuTitle: "2 Hours", buttonTitle: "2 hours")
+        ],
+        [
+            Self(minutes: 180, menuTitle: "3 Hours", buttonTitle: "3 hours"),
+            Self(minutes: 240, menuTitle: "4 Hours", buttonTitle: "4 hours"),
+            Self(minutes: 300, menuTitle: "5 Hours", buttonTitle: "5 hours")
+        ]
+    ]
+
+    static let all = rows.flatMap { $0 }
+}
+
 private final class StudyTimerPromptPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
@@ -506,9 +529,9 @@ struct StudyTimerView: View {
             .onReceive(manager.$selectedMinutes.removeDuplicates()) { selectedMinutes = $0 }
             .contextMenu {
                 Menu("Session Length") {
-                    durationMenuButton(30, title: "30 Minutes")
-                    durationMenuButton(60, title: "1 Hour")
-                    durationMenuButton(120, title: "2 Hours")
+                    ForEach(StudyTimerPreset.all) { preset in
+                        durationMenuButton(preset.minutes, title: preset.menuTitle)
+                    }
                 }
                 Divider()
                 if isDetached {
@@ -642,20 +665,29 @@ private struct StudyTimerContentView: View {
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(fontColor.opacity(0.9))
 
-                HStack(spacing: 8) {
-                    durationButton(30, title: "30 min")
-                    durationButton(60, title: "1 hour")
-                    durationButton(120, title: "2 hours")
+                VStack(spacing: 4) {
+                    ForEach(StudyTimerPreset.rows.indices, id: \.self) { row in
+                        HStack(spacing: 8) {
+                            ForEach(StudyTimerPreset.rows[row]) { preset in
+                                durationButton(preset.minutes, title: preset.buttonTitle)
+                            }
+                        }
+                    }
                 }
 
                 VStack(spacing: 3) {
                     let blocks = manager.studyBlocks
-                    let blockDurations = blocks.map(String.init).joined(separator: " + ")
                     let breakCount = max(0, blocks.count - 1)
                     let totalMinutes = manager.selectedMinutes
 
-                    Text("Study plan · \(blockDurations) min")
-                        .fontWeight(.semibold)
+                    if breakCount > 1, let firstBlock = blocks.first, let finalBlock = blocks.last {
+                        Text("Study plan · \(breakCount) × \(firstBlock) min + \(finalBlock) min")
+                            .fontWeight(.semibold)
+                    } else {
+                        let blockDurations = blocks.map(String.init).joined(separator: " + ")
+                        Text("Study plan · \(blockDurations) min")
+                            .fontWeight(.semibold)
+                    }
                     if breakCount > 0 {
                         let breakLabel = breakCount == 1 ? "break" : "breaks"
                         Text("\(manager.breakMinutes)-min \(breakLabel) · \(totalMinutes) min total")
@@ -676,7 +708,7 @@ private struct StudyTimerContentView: View {
                     .monospacedDigit()
                     .foregroundStyle(fontColor)
 
-                Text(manager.isNotificationTest ? "10 s study · 5 s break · repeats" : "Study time left: \(format(manager.studySecondsRemaining))")
+                Text(manager.isNotificationTest ? "10 s study · 5 s break · repeats" : "Study time left: \(formatStudyTime(manager.studySecondsRemaining))")
                     .font(.system(size: 11, weight: .medium, design: .rounded))
                     .foregroundStyle(fontColor.opacity(0.75))
 
@@ -687,14 +719,16 @@ private struct StudyTimerContentView: View {
                 }
             }
 
-            HStack(spacing: 12) {
-                Button(manager.isRunning ? "Pause" : (manager.hasStarted ? "Resume" : "Start")) {
-                    manager.startOrPause()
-                }
-                .buttonStyle(.borderedProminent)
+            VStack(spacing: 6) {
+                HStack(spacing: 12) {
+                    Button(manager.isRunning ? "Pause" : (manager.hasStarted ? "Resume" : "Start")) {
+                        manager.startOrPause()
+                    }
+                    .buttonStyle(.borderedProminent)
 
-                if manager.hasStarted {
-                    StudyTimerResetSlider(onRequestReset: manager.requestReset)
+                    if manager.hasStarted {
+                        StudyTimerResetSlider(onRequestReset: manager.requestReset)
+                    }
                 }
 
                 if manager.isBreak {
@@ -709,6 +743,10 @@ private struct StudyTimerContentView: View {
 
     private func format(_ seconds: Int) -> String {
         String(format: "%02d:%02d", seconds / 60, seconds % 60)
+    }
+
+    private func formatStudyTime(_ seconds: Int) -> String {
+        String(format: "%d:%02d:%02d", seconds / 3600, (seconds / 60) % 60, seconds % 60)
     }
 
     private func durationButton(_ minutes: Int, title: String) -> some View {
@@ -737,7 +775,6 @@ private struct StudyTimerResetSlider: View {
 
     private let trackWidth: CGFloat = 142
     private let handleSize: CGFloat = 24
-    private let handleColor = Color(red: 1, green: 0.69, blue: 0.18)
     private let inset: CGFloat = 2
     @GestureState private var offset: CGFloat = 0
 
@@ -749,7 +786,7 @@ private struct StudyTimerResetSlider: View {
                 .fill(Color.primary.opacity(0.12))
 
             Capsule()
-                .fill(handleColor.opacity(0.25))
+                .fill(Color.primary.opacity(0.10))
                 .frame(width: offset + handleSize + 2 * inset)
                 .opacity(offset > 0 ? 1 : 0)
 
@@ -764,11 +801,11 @@ private struct StudyTimerResetSlider: View {
 
             Image(systemName: offset == travel ? "checkmark" : "arrow.right")
                 .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(.black)
+                .foregroundStyle(Color.primary.opacity(0.85))
                 .frame(width: handleSize, height: handleSize)
-                .background(handleColor, in: Circle())
+                .background(Color.primary.opacity(0.22), in: Circle())
                 .overlay {
-                    Circle().strokeBorder(.black.opacity(0.3), lineWidth: 1)
+                    Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
                         .allowsHitTesting(false)
                 }
                 .contentShape(Circle())

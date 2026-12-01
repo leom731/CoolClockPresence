@@ -652,9 +652,9 @@ struct ClockPresenceView: View {
                 Divider()
 
                 Menu("Study Timer") {
-                    Button("30 Minutes") { selectStudyDuration(30) }
-                    Button("1 Hour") { selectStudyDuration(60) }
-                    Button("2 Hours") { selectStudyDuration(120) }
+                    ForEach(StudyTimerPreset.all) { preset in
+                        Button(preset.menuTitle) { selectStudyDuration(preset.minutes) }
+                    }
 
                     Divider()
 

@@ -467,11 +467,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             menu.addItem(worldClocksItem)
 
             let studyMenu = NSMenu()
-            for minutes in [30, 60, 120] {
-                let title = minutes == 30 ? "30 Minutes" : (minutes == 60 ? "1 Hour" : "2 Hours")
-                let item = NSMenuItem(title: title, action: #selector(self.startStudyTimer(_:)), keyEquivalent: "")
-                item.representedObject = minutes
-                item.state = self.studyTimerManager.selectedMinutes == minutes ? .on : .off
+            for preset in StudyTimerPreset.all {
+                let item = NSMenuItem(title: preset.menuTitle, action: #selector(self.startStudyTimer(_:)), keyEquivalent: "")
+                item.representedObject = preset.minutes
+                item.state = self.studyTimerManager.selectedMinutes == preset.minutes ? .on : .off
                 studyMenu.addItem(item)
             }
             studyMenu.addItem(NSMenuItem.separator())
