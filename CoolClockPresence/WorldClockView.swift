@@ -322,6 +322,8 @@ struct WorldClockView: View {
                 )
             )
             .contextMenu {
+                StayOnThisDesktopMenuItem()
+
                 Button("Redock to Main Clock") {
                     WorldClockManager.shared.dockClock(for: location.id)
                 }

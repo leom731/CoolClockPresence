@@ -253,6 +253,8 @@ struct DockedWorldClockView: View {
                 .foregroundStyle(fontColor.opacity(0.92))
         }
         .contextMenu {
+            StayOnThisDesktopMenuItem()
+
             if let onAddWorldClock {
                 Button("Add World Clock…", action: onAddWorldClock)
                 Divider()

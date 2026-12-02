@@ -1383,12 +1383,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             defer: false
         )
 
-        // Configure panel to appear on all spaces including full screen (original working config)
         panel.title = "CoolClockPresence"
         panel.activatesAppOnClick = false
         panel.isFloatingPanel = true
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.popUpMenuWindow)))
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
@@ -1417,6 +1415,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
 
         // Set SwiftUI content
         let contentView = ClockPresenceView()
+            .environment(WidgetDesktopPlacement(for: panel, id: "main"))
         let hostingView = NSHostingView(rootView: contentView)
         panel.contentView = hostingView
 
@@ -1764,7 +1763,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         panel.becomesKeyOnlyIfNeeded = true
         panel.isFloatingPanel = true
         panel.level = settingsManager.mainClockSettings.alwaysOnTop ? .floating : .normal
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
@@ -1775,7 +1773,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         panel.contentMaxSize = CGSize(width: 520, height: 360)
 
         let contentView = NSView(frame: NSRect(origin: .zero, size: panel.frame.size))
-        let hostingView = NSHostingView(rootView: StudyTimerView(isDetached: true))
+        let timerView = StudyTimerView(isDetached: true)
+            .environment(WidgetDesktopPlacement(for: panel, id: "study-timer"))
+        let hostingView = NSHostingView(rootView: timerView)
         hostingView.frame = contentView.bounds
         hostingView.autoresizingMask = [.width, .height]
         hostingView.wantsLayer = true
@@ -1909,7 +1909,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         panel.title = "World Clocks"
         panel.isFloatingPanel = true
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.popUpMenuWindow)))
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
@@ -1926,7 +1925,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
         panel.standardWindowButton(.zoomButton)?.isHidden = true
 
-        let hostingView = NSHostingView(rootView: UnifiedWorldClocksView())
+        let clocksView = UnifiedWorldClocksView()
+            .environment(WidgetDesktopPlacement(for: panel, id: displayRole))
+        let hostingView = NSHostingView(rootView: clocksView)
         panel.contentView = hostingView
         hostingView.wantsLayer = true
         hostingView.layer?.cornerRadius = 40
@@ -1988,7 +1989,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         panel.title = "World Clock - \(location.displayName)"
         panel.isFloatingPanel = true
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.popUpMenuWindow)))
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
@@ -2017,6 +2017,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
 
         // Create the world clock view
         let worldClockView = WorldClockView(location: location, timeZone: timeZone)
+            .environment(WidgetDesktopPlacement(for: panel, id: displayRole))
         let hostingView = NSHostingView(rootView: worldClockView)
         panel.contentView = hostingView
 
@@ -2170,7 +2171,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         panel.title = "Photo - \(photo.displayName)"
         panel.isFloatingPanel = true
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.popUpMenuWindow)))
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
@@ -2195,6 +2195,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         }
 
         let photoView = PhotoWindowView(photo: photo, image: image)
+            .environment(WidgetDesktopPlacement(for: panel, id: "photo-\(photo.id.uuidString)"))
         let hostingView = NSHostingView(rootView: photoView)
         panel.contentView = hostingView
 

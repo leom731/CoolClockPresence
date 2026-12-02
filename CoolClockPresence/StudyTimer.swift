@@ -539,6 +539,8 @@ struct StudyTimerView: View {
             .onReceive(manager.$selectedMinutes.removeDuplicates()) { selectedMinutes = $0 }
             .onReceive(manager.$hasActiveSession.removeDuplicates()) { hasActiveSession = $0 }
             .contextMenu {
+                StayOnThisDesktopMenuItem()
+
                 Menu("Session Length") {
                     StudyTimerDurationMenuItems(hasActiveSession: hasActiveSession, selectedMinutes: selectedMinutes) {
                         manager.selectDuration($0)

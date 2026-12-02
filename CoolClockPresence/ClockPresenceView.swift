@@ -455,6 +455,8 @@ struct ClockPresenceView: View {
                 handleDrop(providers: providers)
             }
             .contextMenu {
+                StayOnThisDesktopMenuItem()
+
                 Menu("Visibility") {
                     Button {
                         performMenuAction(#selector(AppDelegate.toggleClockWindow))

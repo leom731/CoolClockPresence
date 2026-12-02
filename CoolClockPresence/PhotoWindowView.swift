@@ -123,6 +123,8 @@ struct PhotoWindowView: View {
 
     @ViewBuilder
     private var contextMenu: some View {
+        StayOnThisDesktopMenuItem()
+
         Button {
             performMenuAction(#selector(AppDelegate.toggleClockWindow))
         } label: {

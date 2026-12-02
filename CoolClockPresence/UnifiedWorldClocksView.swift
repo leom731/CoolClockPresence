@@ -64,6 +64,8 @@ struct UnifiedWorldClocksView: View {
             }
             .contentShape(Rectangle())
             .contextMenu {
+                StayOnThisDesktopMenuItem()
+
                 Button("Add World Clock…") {
                     showingPicker = true
                 }
