@@ -93,6 +93,76 @@ struct OutlinedText: View {
     }
 }
 
+extension ClockSettings {
+    var appearanceColor: Color {
+        switch fontColorName {
+        case "white": return .white
+        case "black": return .black
+        case "red": return .red
+        case "orange": return .orange
+        case "yellow": return .yellow
+        case "green": return .green
+        case "blue": return .blue
+        case "purple": return .purple
+        case "pink": return Color(red: 1.0, green: 0.75, blue: 0.8)
+        case "cyan": return Color(red: 0.00, green: 0.78, blue: 1.00)   // vivid cyan
+        case "mint": return Color(red: 0.16, green: 0.90, blue: 0.64)   // bright mint
+        case "teal": return Color(red: 0.00, green: 0.64, blue: 0.68)   // deeper teal
+        case "indigo": return .indigo
+        case "primary": return .primary
+        default: return .green
+        }
+    }
+
+    func appearanceFont(size fontSize: CGFloat, defaultWeight: Font.Weight = .semibold) -> Font {
+        switch fontDesign {
+        case "rounded":
+            return .system(size: fontSize, weight: defaultWeight, design: .rounded)
+        case "monospaced":
+            return .system(size: fontSize, weight: defaultWeight, design: .monospaced)
+        case "serif":
+            return .system(size: fontSize, weight: defaultWeight, design: .serif)
+        case "led":
+            // Back to the Future time-circuit LED look using DSEG7 Classic
+            return Font.custom("DSEG7Classic-Bold", size: fontSize)
+        case "ultralight":
+            return .system(size: fontSize, weight: .ultraLight, design: .default)
+        case "thin":
+            return .system(size: fontSize, weight: .thin, design: .default)
+        case "light":
+            return .system(size: fontSize, weight: .light, design: .default)
+        case "medium":
+            return .system(size: fontSize, weight: .medium, design: .default)
+        case "bold":
+            return .system(size: fontSize, weight: .bold, design: .default)
+        case "heavy":
+            return .system(size: fontSize, weight: .heavy, design: .default)
+        case "black":
+            return .system(size: fontSize, weight: .black, design: .default)
+        default:
+            return .system(size: fontSize, weight: defaultWeight, design: .rounded)
+        }
+    }
+}
+
+/// Renders a photo behind the selected glass style.
+struct ClockBackdrop: View {
+    let settings: ClockSettings
+
+    var body: some View {
+        ZStack {
+            if let photoID = settings.backgroundPhotoID {
+                BackgroundPhotoView(
+                    photoID: photoID,
+                    opacity: settings.backgroundPhotoOpacity,
+                    aspectMode: settings.backgroundPhotoAspectMode
+                )
+            }
+            GlassBackdrop(style: settings.glassStyle, adjustableOpacity: settings.adjustableBlackOpacity)
+        }
+    }
+}
+
 // MARK: - Glass Backdrop
 
 struct GlassBackdrop: View {

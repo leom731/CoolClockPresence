@@ -11,16 +11,33 @@
 import Foundation
 import Combine
 
-/// Singleton manager for clock settings
-/// Handles main clock settings persistence and migration from global @AppStorage
+enum ClockAppearanceTarget: Int {
+    case mainClock
+    case studyTimer
+}
+
+/// Persists main clock and study timer settings.
 final class ClockSettingsManager: ObservableObject {
     static let shared = ClockSettingsManager()
 
     @Published private(set) var mainClockSettings: ClockSettings
+    @Published private var customStudyTimerSettings: ClockSettings?
     @Published var isMainClockVisible: Bool = true
     private let defaults = UserDefaults.standard
+    private static let studyTimerSettingsKey = "studyTimerSettings"
+
+    var studyTimerSettings: ClockSettings {
+        if let customStudyTimerSettings { return customStudyTimerSettings }
+
+        var settings = mainClockSettings
+        settings.clockOpacity = ClockSettings.default.clockOpacity
+        return settings
+    }
 
     private init() {
+        customStudyTimerSettings = defaults.data(forKey: Self.studyTimerSettingsKey)
+            .flatMap { try? JSONDecoder().decode(ClockSettings.self, from: $0) }
+
         // Load existing settings or migrate from global @AppStorage
         if let data = defaults.data(forKey: ClockSettings.mainClockKey),
            let settings = try? JSONDecoder().decode(ClockSettings.self, from: data) {
@@ -37,11 +54,13 @@ final class ClockSettingsManager: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] notification in
-            guard let photoID = notification.userInfo?["photoID"] as? UUID else { return }
+            guard let self, let photoID = notification.userInfo?["photoID"] as? UUID else { return }
 
-            // Clear from main clock if it's using this photo
-            if self?.mainClockSettings.backgroundPhotoID == photoID {
-                self?.updateMainClockProperty(\.backgroundPhotoID, value: nil as UUID?)
+            if self.mainClockSettings.backgroundPhotoID == photoID {
+                self.updateMainClockProperty(\.backgroundPhotoID, value: nil)
+            }
+            if self.customStudyTimerSettings?.backgroundPhotoID == photoID {
+                self.updateAppearance(for: .studyTimer, \.backgroundPhotoID, value: nil)
             }
         }
     }
@@ -56,6 +75,31 @@ final class ClockSettingsManager: ObservableObject {
     func updateMainClockProperty<T>(_ keyPath: WritableKeyPath<ClockSettings, T>, value: T) {
         mainClockSettings[keyPath: keyPath] = value
         saveMainClockSettings()
+    }
+
+    func settings(for target: ClockAppearanceTarget) -> ClockSettings {
+        switch target {
+        case .mainClock: mainClockSettings
+        case .studyTimer: studyTimerSettings
+        }
+    }
+
+    func updateAppearance<T>(
+        for target: ClockAppearanceTarget,
+        _ keyPath: WritableKeyPath<ClockSettings, T>,
+        value: T
+    ) {
+        switch target {
+        case .mainClock:
+            updateMainClockProperty(keyPath, value: value)
+        case .studyTimer:
+            var settings = studyTimerSettings
+            settings[keyPath: keyPath] = value
+            customStudyTimerSettings = settings
+            if let data = try? JSONEncoder().encode(settings) {
+                defaults.set(data, forKey: Self.studyTimerSettingsKey)
+            }
+        }
     }
 
     /// Save main clock settings to UserDefaults

@@ -528,14 +528,41 @@ extension Notification.Name {
     static let studyTimerAttachmentChanged = Notification.Name("StudyTimerAttachmentChanged")
 }
 
+struct StudyTimerBackdropBounds: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct StudyTimerView: View {
     let isDetached: Bool
+    @ObservedObject private var settingsManager = ClockSettingsManager.shared
     private let manager = StudyTimerManager.shared
     @State private var selectedMinutes = StudyTimerManager.shared.selectedMinutes
     @State private var hasActiveSession = StudyTimerManager.shared.hasActiveSession
 
     var body: some View {
-        StudyTimerContentView(isDetached: isDetached)
+        let settings = settingsManager.studyTimerSettings
+        let hasIndependentBackdrop = !isDetached && (
+            settings.clockOpacity < 1 || !settings.hasSameBackdrop(as: settingsManager.mainClockSettings)
+        )
+
+        StudyTimerContentView(isDetached: isDetached, settings: settings)
+            .background {
+                if isDetached {
+                    ClockBackdrop(settings: settings)
+                } else if hasIndependentBackdrop {
+                    ClockBackdrop(settings: settings)
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                }
+            }
+            .anchorPreference(key: StudyTimerBackdropBounds.self, value: .bounds) {
+                hasIndependentBackdrop ? $0 : nil
+            }
+            .opacity(settings.clockOpacity)
+            .contentShape(Rectangle())
             .onReceive(manager.$selectedMinutes.removeDuplicates()) { selectedMinutes = $0 }
             .onReceive(manager.$hasActiveSession.removeDuplicates()) { hasActiveSession = $0 }
             .contextMenu {
@@ -547,6 +574,8 @@ struct StudyTimerView: View {
                     }
                 }
                 Divider()
+                ClockAppearanceMenu(target: .studyTimer)
+
                 if isDetached {
                     Button("Attach to Main Clock") { manager.attach() }
                 } else {
@@ -591,8 +620,9 @@ struct StudyTimerDurationMenuItems: View {
 private struct StudyTimerContentView: View {
     @State private var contentSize = CGSize(width: 240, height: 116)
     @StateObject private var manager = StudyTimerManager.shared
-    @StateObject private var settingsManager = ClockSettingsManager.shared
+    @Environment(\.colorScheme) private var colorScheme
     let isDetached: Bool
+    let settings: ClockSettings
 
     private var nextPhase: String {
         if manager.isBreak {
@@ -605,45 +635,10 @@ private struct StudyTimerContentView: View {
         return "Final study block"
     }
 
-    private var settings: ClockSettings { settingsManager.mainClockSettings }
-
-    private var fontColor: Color {
-        switch settings.fontColorName {
-        case "white": return .white
-        case "black": return .black
-        case "red": return .red
-        case "orange": return .orange
-        case "yellow": return .yellow
-        case "blue": return .blue
-        case "purple": return .purple
-        case "pink": return .pink
-        case "cyan": return .cyan
-        case "mint": return .mint
-        case "teal": return .teal
-        case "indigo": return .indigo
-        default: return .green
-        }
-    }
+    private var fontColor: Color { settings.appearanceColor }
 
     private func scale(for size: CGSize) -> CGFloat {
         min(size.width / max(1, contentSize.width), size.height / max(1, contentSize.height))
-    }
-
-    private var timerFont: Font {
-        let fontSize: CGFloat = 44
-        switch settings.fontDesign {
-        case "monospaced": return .system(size: fontSize, weight: .semibold, design: .monospaced)
-        case "serif": return .system(size: fontSize, weight: .semibold, design: .serif)
-        case "led": return .custom("DSEG7Classic-Bold", size: fontSize)
-        case "ultralight": return .system(size: fontSize, weight: .ultraLight)
-        case "thin": return .system(size: fontSize, weight: .thin)
-        case "light": return .system(size: fontSize, weight: .light)
-        case "medium": return .system(size: fontSize, weight: .medium)
-        case "bold": return .system(size: fontSize, weight: .bold)
-        case "heavy": return .system(size: fontSize, weight: .heavy)
-        case "black": return .system(size: fontSize, weight: .black)
-        default: return .system(size: fontSize, weight: .semibold, design: .rounded)
-        }
     }
 
     var body: some View {
@@ -669,20 +664,6 @@ private struct StudyTimerContentView: View {
                             alignment: .topLeading
                         )
                         .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
-                }
-                .background {
-                    if isDetached {
-                        ZStack {
-                            if let photoID = settings.backgroundPhotoID {
-                                BackgroundPhotoView(
-                                    photoID: photoID,
-                                    opacity: settings.backgroundPhotoOpacity,
-                                    aspectMode: settings.backgroundPhotoAspectMode
-                                )
-                            }
-                            GlassBackdrop(style: settings.glassStyle, adjustableOpacity: settings.adjustableBlackOpacity)
-                        }
-                    }
                 }
         }
     }
@@ -732,10 +713,7 @@ private struct StudyTimerContentView: View {
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .foregroundStyle(fontColor.opacity(0.85))
 
-                Text(format(manager.intervalSecondsRemaining))
-                    .font(timerFont)
-                    .monospacedDigit()
-                    .foregroundStyle(fontColor)
+                countdown
 
                 Text(manager.isNotificationTest ? "10 s study · 5 s break · repeats" : "Study time left: \(formatStudyTime(manager.studySecondsRemaining))")
                     .font(.system(size: 11, weight: .medium, design: .rounded))
@@ -767,6 +745,26 @@ private struct StudyTimerContentView: View {
             }
             .font(.system(size: 13))
             .controlSize(.small)
+        }
+    }
+
+    @ViewBuilder
+    private var countdown: some View {
+        let text = format(manager.intervalSecondsRemaining)
+        let font = settings.appearanceFont(size: 44)
+        if settings.fontColorName == "black" {
+            OutlinedText(
+                text: text,
+                font: font,
+                fillColor: fontColor,
+                strokeColor: colorScheme == .dark ? Color(white: 0.88) : Color.black.opacity(0.78),
+                lineWidth: 1.1
+            )
+        } else {
+            Text(text)
+                .font(font)
+                .monospacedDigit()
+                .foregroundStyle(fontColor)
         }
     }
 

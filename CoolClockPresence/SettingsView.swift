@@ -14,16 +14,23 @@ struct SettingsView: View {
     @StateObject private var settingsManager = ClockSettingsManager.shared
     @StateObject private var purchaseManager = PurchaseManager.shared
     @State private var showingPurchaseSheet = false
+    @State private var appearanceTarget: ClockAppearanceTarget = .mainClock
     @AppStorage("photoWindowOpacity") private var photoWindowOpacity: Double = 1.0
     private let worldClockManager = WorldClockManager.shared
     private let settingsColumnWidth: CGFloat = 260
-    private var mainSettings: ClockSettings { settingsManager.mainClockSettings }
+    private var appearanceSettings: ClockSettings { settingsManager.settings(for: appearanceTarget) }
 
     var body: some View {
         TabView {
             // Appearance Tab
             ScrollView {
                 Form {
+                    Picker("Appearance for", selection: $appearanceTarget) {
+                        Text("Main Clock").tag(ClockAppearanceTarget.mainClock)
+                        Text("Study Timer").tag(ClockAppearanceTarget.studyTimer)
+                    }
+                    .pickerStyle(.segmented)
+
                     Section(header: Text("Font Color").font(.headline).frame(maxWidth: .infinity, alignment: .center)) {
                         VStack(alignment: .center, spacing: 4) {
                             // Free colors
@@ -58,20 +65,19 @@ struct SettingsView: View {
 
                     Section(header: Text("Glass Style").font(.headline).frame(maxWidth: .infinity, alignment: .center)) {
                         VStack(alignment: .center, spacing: 6) {
-                            glassStyleButton(title: "Liquid Glass", styleName: "liquid")
-                            glassStyleButton(title: "Clear Glass", styleName: "clear")
-                            glassStyleButton(title: "Black Glass", styleName: "black")
-                            glassStyleButton(title: "Adjustable Black Glass", styleName: "adjustableBlack")
+                            ForEach(ClockAppearanceOptions.glassStyles) { option in
+                                glassStyleButton(title: option.title, styleName: option.id)
+                            }
 
-                            if mainSettings.glassStyle == "adjustableBlack" {
+                            if appearanceSettings.glassStyle == "adjustableBlack" {
                                 VStack(alignment: .leading, spacing: 6) {
                                     HStack {
                                         Text("Black Glass Opacity")
                                         Spacer()
-                                        Text("\(Int(mainSettings.adjustableBlackOpacity * 100))%")
+                                        Text("\(Int(appearanceSettings.adjustableBlackOpacity * 100))%")
                                             .foregroundColor(.secondary)
                                     }
-                                    Slider(value: doubleBinding(\.adjustableBlackOpacity), in: 0.4...1.0, step: 0.05)
+                                    Slider(value: appearanceBinding(\.adjustableBlackOpacity), in: 0.4...1.0, step: 0.05)
                                 }
                                 .padding(.top, 6)
                             }
@@ -84,15 +90,15 @@ struct SettingsView: View {
                                 HStack {
                                     Text("Opacity")
                                     Spacer()
-                                    Text("\(Int(mainSettings.clockOpacity * 100))%")
+                                    Text("\(Int(appearanceSettings.clockOpacity * 100))%")
                                         .foregroundColor(.secondary)
                                 }
-                                Slider(value: doubleBinding(\.clockOpacity), in: 0.3...1.0, step: 0.05)
+                                Slider(value: appearanceBinding(\.clockOpacity), in: 0.3...1.0, step: 0.05)
                             }
                         }
                     } else {
                         Section(header: Text("Transparency").font(.headline).frame(maxWidth: .infinity, alignment: .center)) {
-                            Button("Clock Opacity 🔒 Premium") {
+                            Button(appearanceTarget == .studyTimer ? "Timer Opacity 🔒 Premium" : "Clock Opacity 🔒 Premium") {
                                 showingPurchaseSheet = true
                             }
                             .frame(maxWidth: .infinity, alignment: .center)
@@ -216,12 +222,12 @@ struct SettingsView: View {
     @ViewBuilder
     private func glassStyleButton(title: String, styleName: String) -> some View {
         Button(action: {
-            updateMainAndWorld(\.glassStyle, value: styleName)
+            updateAppearance(\.glassStyle, value: styleName)
         }) {
             HStack {
                 Spacer()
                 Text(title)
-                if mainSettings.glassStyle == styleName {
+                if appearanceSettings.glassStyle == styleName {
                     Image(systemName: "checkmark")
                         .foregroundColor(.accentColor)
                         .padding(.leading, 4)
@@ -238,12 +244,12 @@ struct SettingsView: View {
     @ViewBuilder
     private func colorButton(title: String, colorName: String) -> some View {
         Button(action: {
-            updateMainAndWorld(\.fontColorName, value: colorName)
+            updateAppearance(\.fontColorName, value: colorName)
         }) {
             HStack {
                 Spacer()
                 Text(title)
-                if mainSettings.fontColorName == colorName {
+                if appearanceSettings.fontColorName == colorName {
                     Image(systemName: "checkmark")
                         .foregroundColor(.accentColor)
                         .padding(.leading, 4)
@@ -271,12 +277,18 @@ struct SettingsView: View {
         )
     }
 
-    private func doubleBinding(_ keyPath: WritableKeyPath<ClockSettings, Double>) -> Binding<Double> {
+    private func updateAppearance<T>(_ keyPath: WritableKeyPath<ClockSettings, T>, value: T) {
+        if appearanceTarget == .mainClock {
+            updateMainAndWorld(keyPath, value: value)
+        } else {
+            settingsManager.updateAppearance(for: appearanceTarget, keyPath, value: value)
+        }
+    }
+
+    private func appearanceBinding(_ keyPath: WritableKeyPath<ClockSettings, Double>) -> Binding<Double> {
         Binding(
-            get: { settingsManager.mainClockSettings[keyPath: keyPath] },
-            set: { newValue in
-                updateMainAndWorld(keyPath, value: newValue)
-            }
+            get: { appearanceSettings[keyPath: keyPath] },
+            set: { updateAppearance(keyPath, value: $0) }
         )
     }
 }

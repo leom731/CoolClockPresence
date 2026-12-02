@@ -41,51 +41,14 @@ struct ClockPresenceView: View {
     private var disappearOnHover: Bool { settingsManager.mainClockSettings.disappearOnHover }
     private var clockOpacity: Double { settingsManager.mainClockSettings.clockOpacity }
     private var use24HourFormat: Bool { settingsManager.mainClockSettings.use24HourFormat }
-    private var glassStyle: String { settingsManager.mainClockSettings.glassStyle }
-    private var adjustableBlackOpacity: Double { settingsManager.mainClockSettings.adjustableBlackOpacity }
-    private var fontDesign: String { settingsManager.mainClockSettings.fontDesign }
 
     private var appDelegate: AppDelegate? {
         NSApplication.shared.delegate as? AppDelegate
     }
 
-    private var fontColor: Color {
-        switch fontColorName {
-        case "white": return .white
-        case "black": return .black
-        case "red": return .red
-        case "orange": return .orange
-        case "yellow": return .yellow
-        case "green": return .green
-        case "blue": return .blue
-        case "purple": return .purple
-        case "pink": return Color(red: 1.0, green: 0.75, blue: 0.8)
-        case "cyan": return Color(red: 0.00, green: 0.78, blue: 1.00)   // vivid cyan
-        case "mint": return Color(red: 0.16, green: 0.90, blue: 0.64)   // bright mint
-        case "teal": return Color(red: 0.00, green: 0.64, blue: 0.68)   // deeper teal
-        case "indigo": return .indigo
-        case "primary": return .primary
-        default: return .green
-        }
-    }
+    private var fontColor: Color { settingsManager.mainClockSettings.appearanceColor }
 
     private let baseSize = CGSize(width: 240, height: 80)
-    private static let menuCheckmarkImage: NSImage = {
-        NSImage(named: NSImage.menuOnStateTemplateName) ?? NSImage(size: NSSize(width: 12, height: 12))
-    }()
-    private static let menuEmptyCheckmarkImage: NSImage = {
-        let image = NSImage(size: menuCheckmarkImage.size)
-        image.lockFocus()
-        NSColor.clear.set()
-        NSBezierPath(rect: NSRect(origin: .zero, size: menuCheckmarkImage.size)).fill()
-        image.unlockFocus()
-        image.isTemplate = true
-        return image
-    }()
-    private var checkmarkTemplate: NSImage { Self.menuCheckmarkImage }
-    private var emptyCheckmarkTemplate: NSImage { Self.menuEmptyCheckmarkImage }
-    private var checkmarkIconWidth: CGFloat { checkmarkTemplate.size.width }
-
     private func performMenuAction(_ selector: Selector) {
         let send = {
             if !NSApp.sendAction(selector, to: NSApp.delegate, from: nil) {
@@ -107,67 +70,11 @@ struct ClockPresenceView: View {
     }
 
     private func clockFont(for scale: CGFloat) -> Font {
-        let fontSize = 38 * scale
-
-        switch fontDesign {
-        case "rounded":
-            return .system(size: fontSize, weight: .semibold, design: .rounded)
-        case "monospaced":
-            return .system(size: fontSize, weight: .semibold, design: .monospaced)
-        case "serif":
-            return .system(size: fontSize, weight: .semibold, design: .serif)
-        case "led":
-            // Back to the Future time-circuit LED look using DSEG7 Classic
-            return Font.custom("DSEG7Classic-Bold", size: fontSize)
-        case "ultralight":
-            return .system(size: fontSize, weight: .ultraLight, design: .default)
-        case "thin":
-            return .system(size: fontSize, weight: .thin, design: .default)
-        case "light":
-            return .system(size: fontSize, weight: .light, design: .default)
-        case "medium":
-            return .system(size: fontSize, weight: .medium, design: .default)
-        case "bold":
-            return .system(size: fontSize, weight: .bold, design: .default)
-        case "heavy":
-            return .system(size: fontSize, weight: .heavy, design: .default)
-        case "black":
-            return .system(size: fontSize, weight: .black, design: .default)
-        default:
-            return .system(size: fontSize, weight: .semibold, design: .rounded)
-        }
+        settingsManager.mainClockSettings.appearanceFont(size: 38 * scale)
     }
 
     private func batteryFont(for scale: CGFloat) -> Font {
-        let fontSize = 19 * scale
-
-        switch fontDesign {
-        case "rounded":
-            return .system(size: fontSize, weight: .medium, design: .rounded)
-        case "monospaced":
-            return .system(size: fontSize, weight: .medium, design: .monospaced)
-        case "serif":
-            return .system(size: fontSize, weight: .medium, design: .serif)
-        case "led":
-            // Back to the Future time-circuit LED look using DSEG7 Classic
-            return Font.custom("DSEG7Classic-Bold", size: fontSize)
-        case "ultralight":
-            return .system(size: fontSize, weight: .ultraLight, design: .default)
-        case "thin":
-            return .system(size: fontSize, weight: .thin, design: .default)
-        case "light":
-            return .system(size: fontSize, weight: .light, design: .default)
-        case "medium":
-            return .system(size: fontSize, weight: .medium, design: .default)
-        case "bold":
-            return .system(size: fontSize, weight: .bold, design: .default)
-        case "heavy":
-            return .system(size: fontSize, weight: .heavy, design: .default)
-        case "black":
-            return .system(size: fontSize, weight: .black, design: .default)
-        default:
-            return .system(size: fontSize, weight: .medium, design: .rounded)
-        }
+        settingsManager.mainClockSettings.appearanceFont(size: 19 * scale, defaultWeight: .medium)
     }
 
     private func formattedTime(from date: Date, colonVisible: Bool = true) -> String {
@@ -254,188 +161,167 @@ struct ClockPresenceView: View {
             let attachedTimerHeight: CGFloat = 136 * currentScale
             let showsAttachedTimer = studyTimerManager.isAttached
                 && geometry.size.height >= mainClockHeight + batteryHeight + attachedTimerHeight + verticalPadding
-            ZStack(alignment: .center) {
-                // Background photo layer (behind glass)
-                if let photoID = settingsManager.mainClockSettings.backgroundPhotoID {
-                    BackgroundPhotoView(
-                        photoID: photoID,
-                        opacity: settingsManager.mainClockSettings.backgroundPhotoOpacity,
-                        aspectMode: settingsManager.mainClockSettings.backgroundPhotoAspectMode
-                    )
+            VStack(spacing: 2 * currentScale) {
+                // Battery optimization: Only update every second if seconds are shown, otherwise update every minute
+                let updateInterval: TimeInterval = (showSeconds && purchaseManager.isPremium) ? 1.0 : 60.0
+                TimelineView(.periodic(from: Date(), by: updateInterval)) { context in
+                    // Calculate if colon should be visible (blink when seconds disabled)
+                    let shouldShowSeconds = showSeconds && purchaseManager.isPremium
+
+                    if fontColorName == "black" {
+                        HStack(spacing: 0) {
+                            OutlinedText(
+                                text: timeComponents(from: context.date).hours,
+                                font: clockFont(for: currentScale),
+                                fillColor: fontColor.opacity(0.92),
+                                strokeColor: strokeColor,
+                                lineWidth: max(0.5, 1.1 * currentScale)
+                            )
+                            BlinkingColon(
+                                text: timeComponents(from: context.date).separator,
+                                font: clockFont(for: currentScale),
+                                fillColor: fontColor,
+                                strokeColor: strokeColor,
+                                lineWidth: max(0.5, 1.1 * currentScale),
+                                shouldBlink: !shouldShowSeconds,
+                                isOutlined: true
+                            )
+                            OutlinedText(
+                                text: timeComponents(from: context.date).minutes,
+                                font: clockFont(for: currentScale),
+                                fillColor: fontColor.opacity(0.92),
+                                strokeColor: strokeColor,
+                                lineWidth: max(0.5, 1.1 * currentScale)
+                            )
+                            if let secondsPart = timeComponents(from: context.date).seconds {
+                                OutlinedText(
+                                    text: ":",
+                                    font: clockFont(for: currentScale),
+                                    fillColor: fontColor.opacity(0.92),
+                                    strokeColor: strokeColor,
+                                    lineWidth: max(0.5, 1.1 * currentScale)
+                                )
+                                OutlinedText(
+                                    text: secondsPart,
+                                    font: clockFont(for: currentScale),
+                                    fillColor: fontColor.opacity(0.92),
+                                    strokeColor: strokeColor,
+                                    lineWidth: max(0.5, 1.1 * currentScale)
+                                )
+                            }
+                            if let ampm = timeComponents(from: context.date).ampm {
+                                OutlinedText(
+                                    text: ampm,
+                                    font: .system(size: 20 * currentScale, weight: .medium, design: .rounded),
+                                    fillColor: fontColor.opacity(0.92),
+                                    strokeColor: strokeColor,
+                                    lineWidth: max(0.5, 1.1 * currentScale)
+                                )
+                                .padding(.leading, 2 * currentScale)
+                            }
+                        }
+                        .minimumScaleFactor(0.5)
+                        .lineLimit(1)
+                    } else {
+                        HStack(spacing: 0) {
+                            Text(timeComponents(from: context.date).hours)
+                                .font(clockFont(for: currentScale))
+                                .monospacedDigit()
+                                .foregroundStyle(fontColor.opacity(0.92))
+                            BlinkingColon(
+                                text: timeComponents(from: context.date).separator,
+                                font: clockFont(for: currentScale),
+                                fillColor: fontColor,
+                                strokeColor: .clear,
+                                lineWidth: 0,
+                                shouldBlink: !shouldShowSeconds,
+                                isOutlined: false
+                            )
+                            Text(timeComponents(from: context.date).minutes)
+                                .font(clockFont(for: currentScale))
+                                .monospacedDigit()
+                                .foregroundStyle(fontColor.opacity(0.92))
+                            if let secondsPart = timeComponents(from: context.date).seconds {
+                                Text(":")
+                                    .font(clockFont(for: currentScale))
+                                    .monospacedDigit()
+                                    .foregroundStyle(fontColor.opacity(0.92))
+                                Text(secondsPart)
+                                    .font(clockFont(for: currentScale))
+                                    .monospacedDigit()
+                                    .foregroundStyle(fontColor.opacity(0.92))
+                            }
+                            if let ampm = timeComponents(from: context.date).ampm {
+                                Text(ampm)
+                                    .font(.system(size: 20 * currentScale, weight: .medium, design: .rounded))
+                                    .foregroundStyle(fontColor.opacity(0.92))
+                                    .padding(.leading, 2 * currentScale)
+                            }
+                        }
+                        .minimumScaleFactor(0.5)
+                        .lineLimit(1)
+                    }
+                }
+                .id(timelineRefresh)
+
+                // Battery Status (Premium Only)
+                if showBattery && purchaseManager.isPremium {
+                    HStack(spacing: 6 * currentScale) {
+                        BatteryIndicatorView(
+                            level: batteryMonitor.batteryLevel,
+                            isPluggedIn: batteryMonitor.isPluggedIn,
+                            scale: currentScale
+                        )
+
+                        // Battery optimization: Only update frequently when battery is low and needs to flash
+                        let shouldFlash = batteryMonitor.batteryLevel <= 25 && !batteryMonitor.isPluggedIn
+                        let batteryUpdateInterval: TimeInterval = shouldFlash ? 1.0 : 60.0
+                        TimelineView(.periodic(from: Date(), by: batteryUpdateInterval)) { context in
+                            let isVisible = shouldFlash ? (Int(context.date.timeIntervalSince1970) % 2 == 0) : true
+
+                            Text("\(batteryMonitor.batteryLevel)%")
+                                .font(batteryFont(for: currentScale))
+                                .foregroundStyle(batteryMonitor.batteryPercentageColor.opacity(0.92))
+                            .opacity(isVisible ? 1 : 0)
+                        }
+                    }
+                    .padding(.top, 4 * currentScale)
                 }
 
-                GlassBackdrop(style: glassStyle, adjustableOpacity: adjustableBlackOpacity)
+                // Attached study timer
+                if showsAttachedTimer {
+                    Divider()
+                        .frame(height: 1)
+                        .background(Color.white.opacity(0.2))
+                        .padding(.vertical, 4 * currentScale)
 
-                VStack(spacing: 2 * currentScale) {
-                    // Battery optimization: Only update every second if seconds are shown, otherwise update every minute
-                    let updateInterval: TimeInterval = (showSeconds && purchaseManager.isPremium) ? 1.0 : 60.0
-                    TimelineView(.periodic(from: Date(), by: updateInterval)) { context in
-                        // Calculate if colon should be visible (blink when seconds disabled)
-                        let shouldShowSeconds = showSeconds && purchaseManager.isPremium
+                    StudyTimerView(isDetached: false)
+                        .frame(height: 116 * currentScale)
+                }
 
-                        if fontColorName == "black" {
-                            HStack(spacing: 0) {
-                                OutlinedText(
-                                    text: timeComponents(from: context.date).hours,
-                                    font: clockFont(for: currentScale),
-                                    fillColor: fontColor.opacity(0.92),
-                                    strokeColor: strokeColor,
-                                    lineWidth: max(0.5, 1.1 * currentScale)
-                                )
-                                BlinkingColon(
-                                    text: timeComponents(from: context.date).separator,
-                                    font: clockFont(for: currentScale),
-                                    fillColor: fontColor,
-                                    strokeColor: strokeColor,
-                                    lineWidth: max(0.5, 1.1 * currentScale),
-                                    shouldBlink: !shouldShowSeconds,
-                                    isOutlined: true
-                                )
-                                OutlinedText(
-                                    text: timeComponents(from: context.date).minutes,
-                                    font: clockFont(for: currentScale),
-                                    fillColor: fontColor.opacity(0.92),
-                                    strokeColor: strokeColor,
-                                    lineWidth: max(0.5, 1.1 * currentScale)
-                                )
-                                if let secondsPart = timeComponents(from: context.date).seconds {
-                                    OutlinedText(
-                                        text: ":",
-                                        font: clockFont(for: currentScale),
-                                        fillColor: fontColor.opacity(0.92),
-                                        strokeColor: strokeColor,
-                                        lineWidth: max(0.5, 1.1 * currentScale)
-                                    )
-                                    OutlinedText(
-                                        text: secondsPart,
-                                        font: clockFont(for: currentScale),
-                                        fillColor: fontColor.opacity(0.92),
-                                        strokeColor: strokeColor,
-                                        lineWidth: max(0.5, 1.1 * currentScale)
-                                    )
-                                }
-                                if let ampm = timeComponents(from: context.date).ampm {
-                                    OutlinedText(
-                                        text: ampm,
-                                        font: .system(size: 20 * currentScale, weight: .medium, design: .rounded),
-                                        fillColor: fontColor.opacity(0.92),
-                                        strokeColor: strokeColor,
-                                        lineWidth: max(0.5, 1.1 * currentScale)
-                                    )
-                                    .padding(.leading, 2 * currentScale)
-                                }
-                            }
-                            .minimumScaleFactor(0.5)
-                            .lineLimit(1)
-                        } else {
-                            HStack(spacing: 0) {
-                                Text(timeComponents(from: context.date).hours)
-                                    .font(clockFont(for: currentScale))
-                                    .monospacedDigit()
-                                    .foregroundStyle(fontColor.opacity(0.92))
-                                BlinkingColon(
-                                    text: timeComponents(from: context.date).separator,
-                                    font: clockFont(for: currentScale),
-                                    fillColor: fontColor,
-                                    strokeColor: .clear,
-                                    lineWidth: 0,
-                                    shouldBlink: !shouldShowSeconds,
-                                    isOutlined: false
-                                )
-                                Text(timeComponents(from: context.date).minutes)
-                                    .font(clockFont(for: currentScale))
-                                    .monospacedDigit()
-                                    .foregroundStyle(fontColor.opacity(0.92))
-                                if let secondsPart = timeComponents(from: context.date).seconds {
-                                    Text(":")
-                                        .font(clockFont(for: currentScale))
-                                        .monospacedDigit()
-                                        .foregroundStyle(fontColor.opacity(0.92))
-                                    Text(secondsPart)
-                                        .font(clockFont(for: currentScale))
-                                        .monospacedDigit()
-                                        .foregroundStyle(fontColor.opacity(0.92))
-                                }
-                                if let ampm = timeComponents(from: context.date).ampm {
-                                    Text(ampm)
-                                        .font(.system(size: 20 * currentScale, weight: .medium, design: .rounded))
-                                        .foregroundStyle(fontColor.opacity(0.92))
-                                        .padding(.leading, 2 * currentScale)
-                                }
-                            }
-                            .minimumScaleFactor(0.5)
-                            .lineLimit(1)
-                        }
-                    }
-                    .id(timelineRefresh)
+                // Docked World Clocks
+                if !worldClockManager.dockedClocks.isEmpty {
+                    // Calculate if we have enough space for world clocks without cutting off main clock
+                    let dividerHeight: CGFloat = 20 * currentScale
+                    let firstWorldClockHeight: CGFloat = 50 * currentScale
+                    let visibleTimerHeight: CGFloat = showsAttachedTimer ? attachedTimerHeight : 0
 
-                    // Battery Status (Premium Only)
-                    if showBattery && purchaseManager.isPremium {
-                        HStack(spacing: 6 * currentScale) {
-                            BatteryIndicatorView(
-                                level: batteryMonitor.batteryLevel,
-                                isPluggedIn: batteryMonitor.isPluggedIn,
-                                scale: currentScale
-                            )
+                    let requiredHeight = mainClockHeight + batteryHeight + visibleTimerHeight + dividerHeight + firstWorldClockHeight + verticalPadding
+                    let hasEnoughSpace = geometry.size.height >= requiredHeight
 
-                            // Battery optimization: Only update frequently when battery is low and needs to flash
-                            let shouldFlash = batteryMonitor.batteryLevel <= 25 && !batteryMonitor.isPluggedIn
-                            let batteryUpdateInterval: TimeInterval = shouldFlash ? 1.0 : 60.0
-                            TimelineView(.periodic(from: Date(), by: batteryUpdateInterval)) { context in
-                                let isVisible = shouldFlash ? (Int(context.date.timeIntervalSince1970) % 2 == 0) : true
+                    if hasEnoughSpace {
+                        let estimatedClockHeight: CGFloat = 50 * currentScale
+                        let totalClocksHeight = CGFloat(worldClockManager.dockedClocks.count) * estimatedClockHeight
+                        let maxAvailableHeight = geometry.size.height * 0.4
+                        let needsScrolling = totalClocksHeight > maxAvailableHeight
 
-                                Text("\(batteryMonitor.batteryLevel)%")
-                                    .font(batteryFont(for: currentScale))
-                                    .foregroundStyle(batteryMonitor.batteryPercentageColor.opacity(0.92))
-                                .opacity(isVisible ? 1 : 0)
-                            }
-                        }
-                        .padding(.top, 4 * currentScale)
-                    }
-
-                    // Attached study timer
-                    if showsAttachedTimer {
                         Divider()
                             .frame(height: 1)
                             .background(Color.white.opacity(0.2))
-                            .padding(.vertical, 4 * currentScale)
+                            .padding(.vertical, 6 * currentScale)
 
-                        StudyTimerView(isDetached: false)
-                            .frame(height: 116 * currentScale)
-                    }
-
-                    // Docked World Clocks
-                    if !worldClockManager.dockedClocks.isEmpty {
-                        // Calculate if we have enough space for world clocks without cutting off main clock
-                        let dividerHeight: CGFloat = 20 * currentScale
-                        let firstWorldClockHeight: CGFloat = 50 * currentScale
-                        let visibleTimerHeight: CGFloat = showsAttachedTimer ? attachedTimerHeight : 0
-
-                        let requiredHeight = mainClockHeight + batteryHeight + visibleTimerHeight + dividerHeight + firstWorldClockHeight + verticalPadding
-                        let hasEnoughSpace = geometry.size.height >= requiredHeight
-
-                        if hasEnoughSpace {
-                            let estimatedClockHeight: CGFloat = 50 * currentScale
-                            let totalClocksHeight = CGFloat(worldClockManager.dockedClocks.count) * estimatedClockHeight
-                            let maxAvailableHeight = geometry.size.height * 0.4
-                            let needsScrolling = totalClocksHeight > maxAvailableHeight
-
-                            Divider()
-                                .frame(height: 1)
-                                .background(Color.white.opacity(0.2))
-                                .padding(.vertical, 6 * currentScale)
-
-                            if needsScrolling {
-                                ScrollView(.vertical, showsIndicators: true) {
-                                    VStack(spacing: 0) {
-                                        ForEach(worldClockManager.dockedClocks) { location in
-                                            DockedWorldClockView(location: location, scale: currentScale)
-                                                .padding(.bottom, 4 * currentScale)
-                                        }
-                                    }
-                                }
-                                .frame(maxHeight: maxAvailableHeight)
-                            } else {
+                        if needsScrolling {
+                            ScrollView(.vertical, showsIndicators: true) {
                                 VStack(spacing: 0) {
                                     ForEach(worldClockManager.dockedClocks) { location in
                                         DockedWorldClockView(location: location, scale: currentScale)
@@ -443,12 +329,41 @@ struct ClockPresenceView: View {
                                     }
                                 }
                             }
+                            .frame(maxHeight: maxAvailableHeight)
+                        } else {
+                            VStack(spacing: 0) {
+                                ForEach(worldClockManager.dockedClocks) { location in
+                                    DockedWorldClockView(location: location, scale: currentScale)
+                                        .padding(.bottom, 4 * currentScale)
+                                }
+                            }
                         }
                     }
                 }
-                .padding(.vertical, 6 * currentScale)
-                .padding(.horizontal, 10 * currentScale)
-                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+            }
+            .padding(.vertical, 6 * currentScale)
+            .padding(.horizontal, 10 * currentScale)
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+            .backgroundPreferenceValue(StudyTimerBackdropBounds.self) { timerBounds in
+                if let timerBounds {
+                    // Leave the timer's area transparent behind its own glass and photo.
+                    GeometryReader { backdropGeometry in
+                        let timerFrame = backdropGeometry[timerBounds]
+                        ClockBackdrop(settings: settingsManager.mainClockSettings)
+                            .mask {
+                                Rectangle()
+                                    .overlay(alignment: .topLeading) {
+                                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                            .frame(width: timerFrame.width, height: timerFrame.height)
+                                            .offset(x: timerFrame.minX, y: timerFrame.minY)
+                                            .blendMode(.destinationOut)
+                                    }
+                                    .compositingGroup()
+                            }
+                    }
+                } else {
+                    ClockBackdrop(settings: settingsManager.mainClockSettings)
+                }
             }
             .contentShape(Rectangle())
             .onDrop(of: ["com.coolclock.worldclock"], isTargeted: nil) { providers in
@@ -487,113 +402,7 @@ struct ClockPresenceView: View {
 
                 Divider()
 
-                Menu("Appearance") {
-                    Menu("Font Color") {
-                        // Free colors
-                        fontColorButton(title: "White", colorName: "white")
-                        fontColorButton(title: "Green", colorName: "green")
-
-                        // Premium colors
-                        if purchaseManager.isPremium {
-                            Divider()
-                            fontColorButton(title: "Black", colorName: "black")
-                            fontColorButton(title: "Cyan", colorName: "cyan")
-                            fontColorButton(title: "Red", colorName: "red")
-                            fontColorButton(title: "Orange", colorName: "orange")
-                            fontColorButton(title: "Yellow", colorName: "yellow")
-                            fontColorButton(title: "Blue", colorName: "blue")
-                            fontColorButton(title: "Purple", colorName: "purple")
-                            fontColorButton(title: "Pink", colorName: "pink")
-                            fontColorButton(title: "Mint", colorName: "mint")
-                            fontColorButton(title: "Teal", colorName: "teal")
-                            fontColorButton(title: "Indigo", colorName: "indigo")
-                        }
-                    }
-
-                    Menu("Font Style") {
-                        fontStyleButton(title: "Rounded (Default)", fontName: "rounded")
-                        fontStyleButton(title: "Monospaced", fontName: "monospaced")
-                        fontStyleButton(title: "Serif", fontName: "serif")
-                        fontStyleButton(title: "Time Circuit (LED)", fontName: "led")
-                        Divider()
-                        fontStyleButton(title: "Ultra Light", fontName: "ultralight")
-                        fontStyleButton(title: "Thin", fontName: "thin")
-                        fontStyleButton(title: "Light", fontName: "light")
-                        fontStyleButton(title: "Medium", fontName: "medium")
-                        fontStyleButton(title: "Bold", fontName: "bold")
-                        fontStyleButton(title: "Heavy", fontName: "heavy")
-                        fontStyleButton(title: "Black", fontName: "black")
-                    }
-
-                    Button("Glass Style…") {
-                        performMenuAction(#selector(AppDelegate.showGlassStyleMenuFromContextMenu))
-                    }
-
-                    Menu("Background Photo") {
-                        Button("None") {
-                            settingsManager.updateMainClockProperty(\.backgroundPhotoID, value: nil as UUID?)
-                        }
-
-                        if !photoManager.savedPhotos.isEmpty {
-                            Divider()
-
-                            ForEach(photoManager.savedPhotos, id: \.id) { photo in
-                                Button {
-                                    settingsManager.updateMainClockProperty(\.backgroundPhotoID, value: photo.id)
-                                } label: {
-                                    if settingsManager.mainClockSettings.backgroundPhotoID == photo.id {
-                                        Label(photo.displayName, systemImage: "checkmark")
-                                    } else {
-                                        Text(photo.displayName)
-                                    }
-                                }
-                            }
-
-                            Divider()
-
-                            Menu("Opacity") {
-                                ForEach([1.0, 0.8, 0.6, 0.4, 0.2], id: \.self) { opacity in
-                                    Button {
-                                        settingsManager.updateMainClockProperty(\.backgroundPhotoOpacity, value: opacity)
-                                    } label: {
-                                        let currentOpacity = settingsManager.mainClockSettings.backgroundPhotoOpacity
-                                        if abs(currentOpacity - opacity) < 0.001 {
-                                            Label("\(Int(opacity * 100))%", systemImage: "checkmark")
-                                        } else {
-                                            Text("\(Int(opacity * 100))%")
-                                        }
-                                    }
-                                }
-                            }
-
-                            Menu("Display Mode") {
-                                Button {
-                                    settingsManager.updateMainClockProperty(\.backgroundPhotoAspectMode, value: "fill")
-                                } label: {
-                                    if settingsManager.mainClockSettings.backgroundPhotoAspectMode == "fill" {
-                                        Label("Aspect Fill", systemImage: "checkmark")
-                                    } else {
-                                        Text("Aspect Fill")
-                                    }
-                                }
-                                Button {
-                                    settingsManager.updateMainClockProperty(\.backgroundPhotoAspectMode, value: "fit")
-                                } label: {
-                                    if settingsManager.mainClockSettings.backgroundPhotoAspectMode == "fit" {
-                                        Label("Aspect Fit", systemImage: "checkmark")
-                                    } else {
-                                        Text("Aspect Fit")
-                                    }
-                                }
-                            }
-                        } else {
-                            Text("No photos available")
-                            Button("Add Photo...") {
-                                performMenuAction(#selector(AppDelegate.showPhotoPicker))
-                            }
-                        }
-                    }
-                }
+                ClockAppearanceMenu(target: .mainClock)
 
                 Menu("Clock Position") {
                     ForEach(ClockWindowPosition.allCases) { position in
@@ -659,6 +468,8 @@ struct ClockPresenceView: View {
                     StudyTimerDurationMenuItems(hasActiveSession: hasActiveStudySession, selectDuration: selectStudyDuration)
 
                     Divider()
+
+                    ClockAppearanceMenu(target: .studyTimer)
 
                     Button(studyTimerManager.isAttached ? "Separate from Main Clock" : "Attach to Main Clock") {
                         performMenuAction(#selector(AppDelegate.toggleStudyTimerAttachment))
@@ -837,33 +648,6 @@ struct ClockPresenceView: View {
     private func selectStudyDuration(_ minutes: Int) {
         guard studyTimerManager.selectDuration(minutes) else { return }
         performMenuAction(#selector(AppDelegate.showStudyTimer))
-    }
-
-    @ViewBuilder
-    private func fontColorButton(title: String, colorName: String) -> some View {
-        Button {
-            settingsManager.updateMainClockProperty(\.fontColorName, value: colorName)
-        } label: {
-            let isSelected = fontColorName == colorName
-            HStack(spacing: 8) {
-                Image(nsImage: isSelected ? checkmarkTemplate : emptyCheckmarkTemplate)
-                    .frame(width: checkmarkIconWidth, alignment: .leading)
-                Text(title)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func fontStyleButton(title: String, fontName: String) -> some View {
-        Button {
-            settingsManager.updateMainClockProperty(\.fontDesign, value: fontName)
-        } label: {
-            if fontDesign == fontName {
-                Label(title, systemImage: "checkmark")
-            } else {
-                Text(title)
-            }
-        }
     }
 
     // Helper to create a binding for settings properties

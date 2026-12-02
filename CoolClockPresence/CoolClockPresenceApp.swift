@@ -378,67 +378,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             menu.addItem(visibilityItem)
             menu.addItem(NSMenuItem.separator())
 
-            let appearanceMenu = NSMenu()
-
-            // Font Color submenu
-            let fontColorMenu = NSMenu()
-
-            // Free colors
-            fontColorMenu.addItem(self.createFontColorMenuItem(title: "White", colorName: "white"))
-            fontColorMenu.addItem(self.createFontColorMenuItem(title: "Green", colorName: "green"))
-
-            // Premium colors
-            if isPremium {
-                fontColorMenu.addItem(NSMenuItem.separator())
-                fontColorMenu.addItem(self.createFontColorMenuItem(title: "Black", colorName: "black"))
-                fontColorMenu.addItem(self.createFontColorMenuItem(title: "Cyan", colorName: "cyan"))
-                fontColorMenu.addItem(self.createFontColorMenuItem(title: "Red", colorName: "red"))
-                fontColorMenu.addItem(self.createFontColorMenuItem(title: "Orange", colorName: "orange"))
-                fontColorMenu.addItem(self.createFontColorMenuItem(title: "Yellow", colorName: "yellow"))
-                fontColorMenu.addItem(self.createFontColorMenuItem(title: "Blue", colorName: "blue"))
-                fontColorMenu.addItem(self.createFontColorMenuItem(title: "Purple", colorName: "purple"))
-                fontColorMenu.addItem(self.createFontColorMenuItem(title: "Pink", colorName: "pink"))
-                fontColorMenu.addItem(self.createFontColorMenuItem(title: "Mint", colorName: "mint"))
-                fontColorMenu.addItem(self.createFontColorMenuItem(title: "Teal", colorName: "teal"))
-                fontColorMenu.addItem(self.createFontColorMenuItem(title: "Indigo", colorName: "indigo"))
-            }
-
-            let fontColorItem = NSMenuItem(title: "Font Color", action: nil, keyEquivalent: "")
-            fontColorItem.submenu = fontColorMenu
-            appearanceMenu.addItem(fontColorItem)
-
-            // Font Style submenu
-            let fontStyleMenu = NSMenu()
-            fontStyleMenu.addItem(self.createFontStyleMenuItem(title: "Rounded (Default)", fontName: "rounded"))
-            fontStyleMenu.addItem(self.createFontStyleMenuItem(title: "Monospaced", fontName: "monospaced"))
-            fontStyleMenu.addItem(self.createFontStyleMenuItem(title: "Serif", fontName: "serif"))
-            fontStyleMenu.addItem(self.createFontStyleMenuItem(title: "Time Circuit (LED)", fontName: "led"))
-            fontStyleMenu.addItem(NSMenuItem.separator())
-            fontStyleMenu.addItem(self.createFontStyleMenuItem(title: "Ultra Light", fontName: "ultralight"))
-            fontStyleMenu.addItem(self.createFontStyleMenuItem(title: "Thin", fontName: "thin"))
-            fontStyleMenu.addItem(self.createFontStyleMenuItem(title: "Light", fontName: "light"))
-            fontStyleMenu.addItem(self.createFontStyleMenuItem(title: "Medium", fontName: "medium"))
-            fontStyleMenu.addItem(self.createFontStyleMenuItem(title: "Bold", fontName: "bold"))
-            fontStyleMenu.addItem(self.createFontStyleMenuItem(title: "Heavy", fontName: "heavy"))
-            fontStyleMenu.addItem(self.createFontStyleMenuItem(title: "Black", fontName: "black"))
-            
-            let fontStyleItem = NSMenuItem(title: "Font Style", action: nil, keyEquivalent: "")
-            fontStyleItem.submenu = fontStyleMenu
-            appearanceMenu.addItem(fontStyleItem)
-
-            // Glass Style submenu
-            let glassStyleItem = NSMenuItem(title: "Glass Style", action: nil, keyEquivalent: "")
-            glassStyleItem.submenu = self.makeGlassStyleMenu()
-            appearanceMenu.addItem(glassStyleItem)
-
-            // Background Photo submenu
-            let backgroundPhotoItem = NSMenuItem(title: "Background Photo", action: nil, keyEquivalent: "")
-            backgroundPhotoItem.submenu = self.makeBackgroundPhotoMenu()
-            appearanceMenu.addItem(backgroundPhotoItem)
-
-            let appearanceItem = NSMenuItem(title: "Appearance", action: nil, keyEquivalent: "")
-            appearanceItem.submenu = appearanceMenu
-            menu.addItem(appearanceItem)
+            menu.addItem(self.makeAppearanceMenuItem(for: .mainClock, isPremium: isPremium))
 
             // Clock position submenu
             let positionMenu = NSMenu()
@@ -490,6 +430,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
                 studyMenu.addItem(item)
             }
             studyMenu.addItem(NSMenuItem.separator())
+            studyMenu.addItem(self.makeAppearanceMenuItem(for: .studyTimer, isPremium: isPremium))
             let placementTitle = self.studyTimerManager.isAttached ? "Separate from Main Clock" : "Attach to Main Clock"
             studyMenu.addItem(NSMenuItem(title: placementTitle, action: #selector(self.toggleStudyTimerAttachment), keyEquivalent: ""))
             studyMenu.addItem(NSMenuItem(title: "Show Study Timer", action: #selector(self.showStudyTimer), keyEquivalent: ""))
@@ -679,86 +620,107 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         updateMenuBarMenu()
     }
 
-    private func createFontColorMenuItem(title: String, colorName: String) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: #selector(changeFontColor(_:)), keyEquivalent: "")
-        item.representedObject = colorName
+    private func makeAppearanceMenuItem(for target: ClockAppearanceTarget, isPremium: Bool) -> NSMenuItem {
+        let settings = settingsManager.settings(for: target)
+        let fontColorMenu = NSMenu()
+        for color in ClockAppearanceOptions.freeColors {
+            fontColorMenu.addItem(makeFontColorMenuItem(color, target: target, currentColor: settings.fontColorName))
+        }
+        if isPremium {
+            fontColorMenu.addItem(.separator())
+            for color in ClockAppearanceOptions.premiumColors {
+                fontColorMenu.addItem(makeFontColorMenuItem(color, target: target, currentColor: settings.fontColorName))
+            }
+        }
+
+        let fontStyleMenu = NSMenu()
+        for font in ClockAppearanceOptions.fontDesigns {
+            fontStyleMenu.addItem(makeFontStyleMenuItem(font, target: target, currentFont: settings.fontDesign))
+        }
+        fontStyleMenu.addItem(.separator())
+        for font in ClockAppearanceOptions.fontWeights {
+            fontStyleMenu.addItem(makeFontStyleMenuItem(font, target: target, currentFont: settings.fontDesign))
+        }
+
+        let appearanceMenu = NSMenu()
+        let submenus = [
+            ("Font Color", fontColorMenu),
+            ("Font Style", fontStyleMenu),
+            ("Glass Style", makeGlassStyleMenu(for: target)),
+            ("Background Photo", makeBackgroundPhotoMenu(for: target))
+        ]
+        for (title, submenu) in submenus {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.submenu = submenu
+            appearanceMenu.addItem(item)
+        }
+
+        let appearanceItem = NSMenuItem(title: "Appearance", action: nil, keyEquivalent: "")
+        appearanceItem.submenu = appearanceMenu
+        return appearanceItem
+    }
+
+    private func makeFontColorMenuItem(
+        _ option: ClockAppearanceOptions.Option,
+        target: ClockAppearanceTarget,
+        currentColor: String
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: option.title, action: #selector(changeFontColor(_:)), keyEquivalent: "")
+        item.representedObject = option.id
+        item.tag = target.rawValue
         item.onStateImage = checkmarkImage
         item.offStateImage = emptyCheckmarkImage
         item.mixedStateImage = emptyCheckmarkImage
-
-        // Add checkmark if this is the current color
-        let currentColor = settingsManager.mainClockSettings.fontColorName
-        if currentColor == colorName {
-            item.state = .on
-        }
-
+        item.state = currentColor == option.id ? .on : .off
         return item
     }
 
     @objc private func changeFontColor(_ sender: NSMenuItem) {
-        if let colorName = sender.representedObject as? String {
-            updateMainAndWorldClocks(\.fontColorName, value: colorName)
-            updateMenuBarMenu()
-        }
+        guard let colorName = sender.representedObject as? String,
+              let target = ClockAppearanceTarget(rawValue: sender.tag) else { return }
+        updateAppearanceForMenu(target, \.fontColorName, value: colorName)
+        updateMenuBarMenu()
     }
 
-    private func createFontStyleMenuItem(title: String, fontName: String) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: #selector(changeFontStyle(_:)), keyEquivalent: "")
-        item.representedObject = fontName
-
-        // Add checkmark if this is the current font
-        let currentFont = settingsManager.mainClockSettings.fontDesign
-        if currentFont == fontName {
-            item.state = .on
-        }
-
+    private func makeFontStyleMenuItem(
+        _ option: ClockAppearanceOptions.Option,
+        target: ClockAppearanceTarget,
+        currentFont: String
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: option.title, action: #selector(changeFontStyle(_:)), keyEquivalent: "")
+        item.representedObject = option.id
+        item.tag = target.rawValue
+        item.state = currentFont == option.id ? .on : .off
         return item
     }
 
     @objc private func changeFontStyle(_ sender: NSMenuItem) {
-        if let fontName = sender.representedObject as? String {
-            updateMainAndWorldClocks(\.fontDesign, value: fontName)
-            updateMenuBarMenu()
+        guard let fontName = sender.representedObject as? String,
+              let target = ClockAppearanceTarget(rawValue: sender.tag) else { return }
+        updateAppearanceForMenu(target, \.fontDesign, value: fontName)
+        updateMenuBarMenu()
+    }
+
+    private func updateAppearanceForMenu<T>(
+        _ target: ClockAppearanceTarget,
+        _ keyPath: WritableKeyPath<ClockSettings, T>,
+        value: T
+    ) {
+        if target == .mainClock {
+            updateMainAndWorldClocks(keyPath, value: value)
+        } else {
+            settingsManager.updateAppearance(for: target, keyPath, value: value)
         }
-    }
-
-    private func createGlassStyleMenuItem(title: String, styleName: String) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: #selector(changeGlassStyle(_:)), keyEquivalent: "")
-        item.representedObject = styleName
-
-        // Add checkmark if this is the current style
-        let currentStyle = settingsManager.mainClockSettings.glassStyle
-        if currentStyle == styleName {
-            item.state = .on
-        }
-
-        return item
-    }
-
-    private func adjustableGlassStyleSelectionItem() -> NSMenuItem {
-        let item = NSMenuItem()
-        item.representedObject = "adjustableBlack"
-
-        return glassStyleSelectionItem(title: "Adjustable Black Glass", styleName: "adjustableBlack", action: #selector(handleAdjustableGlassSelection(_:)))
-    }
-
-    @objc private func changeGlassStyle(_ sender: NSMenuItem) {
-        guard let styleName = sender.representedObject as? String else { return }
-        updateGlassStyleInline(to: styleName, menu: sender.menu)
     }
 
     @objc private func handleGlassSelectionButton(_ sender: NSButton) {
-        let styleName = sender.identifier?.rawValue ?? sender.title
-        updateGlassStyleInline(to: styleName, menu: sender.enclosingMenuItem?.menu)
+        guard let styleName = sender.identifier?.rawValue,
+              let target = ClockAppearanceTarget(rawValue: sender.tag) else { return }
+        updateGlassStyleInline(to: styleName, target: target, menu: sender.enclosingMenuItem?.menu)
     }
 
-    @objc private func handleAdjustableGlassSelection(_ sender: NSButton) {
-        updateGlassStyleInline(to: "adjustableBlack", menu: sender.enclosingMenuItem?.menu)
-    }
-
-    private func refreshGlassStyleMenuUI(_ menu: NSMenu?, currentStyleOverride: String? = nil) {
+    private func refreshGlassStyleMenuUI(_ menu: NSMenu?, currentStyle: String) {
         guard let menu else { return }
-        let currentStyle = currentStyleOverride ?? settingsManager.mainClockSettings.glassStyle
 
         for item in menu.items {
             if let button = item.view?.subviews.compactMap({ $0 as? NSButton }).first {
@@ -785,23 +747,29 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     }
 
     /// Applies a glass style change while keeping the Glass Style menu open and refreshed.
-    private func updateGlassStyleInline(to styleName: String, menu: NSMenu?) {
+    private func updateGlassStyleInline(to styleName: String, target: ClockAppearanceTarget, menu: NSMenu?) {
         isUpdatingGlassStyleInline = true
-        updateMainAndWorldClocks(\.glassStyle, value: styleName)
-        refreshGlassStyleMenuUI(menu, currentStyleOverride: styleName)
+        updateAppearanceForMenu(target, \.glassStyle, value: styleName)
+        refreshGlassStyleMenuUI(menu, currentStyle: styleName)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             self?.isUpdatingGlassStyleInline = false
         }
     }
 
     /// Creates a view-based menu item for glass style that does not dismiss the menu when clicked.
-    private func glassStyleSelectionItem(title: String, styleName: String, action: Selector? = #selector(handleGlassSelectionButton(_:))) -> NSMenuItem {
+    private func glassStyleSelectionItem(
+        title: String,
+        styleName: String,
+        target: ClockAppearanceTarget,
+        currentStyle: String
+    ) -> NSMenuItem {
         let item = NSMenuItem()
         item.representedObject = styleName
 
-        let button = NSButton(title: title, target: self, action: action)
+        let button = NSButton(title: title, target: self, action: #selector(handleGlassSelectionButton(_:)))
+        button.tag = target.rawValue
         button.setButtonType(.radio)
-        button.state = (settingsManager.mainClockSettings.glassStyle) == styleName ? .on : .off
+        button.state = currentStyle == styleName ? .on : .off
         button.identifier = NSUserInterfaceItemIdentifier(styleName)
         button.translatesAutoresizingMaskIntoConstraints = false
         button.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
@@ -823,11 +791,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         return item
     }
 
-    private func adjustableBlackOpacityMenuItem() -> NSMenuItem {
+    private func adjustableBlackOpacityMenuItem(for target: ClockAppearanceTarget, settings: ClockSettings) -> NSMenuItem {
         let item = NSMenuItem()
         item.isEnabled = true
-        let currentStyle = settingsManager.mainClockSettings.glassStyle
-        let isAdjustableSelected = currentStyle == "adjustableBlack"
+        let isAdjustableSelected = settings.glassStyle == "adjustableBlack"
 
         let container = NSStackView()
         container.translatesAutoresizingMaskIntoConstraints = false
@@ -846,7 +813,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         titleLabel.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
         titleLabel.textColor = isAdjustableSelected ? NSColor.labelColor : NSColor.secondaryLabelColor
 
-        let value = settingsManager.mainClockSettings.adjustableBlackOpacity
+        let value = settings.adjustableBlackOpacity
         let valueLabel = NSTextField(labelWithString: "\(Int(value * 100))%")
         valueLabel.font = NSFont.systemFont(ofSize: 11)
         valueLabel.textColor = isAdjustableSelected ? NSColor.secondaryLabelColor : NSColor.tertiaryLabelColor
@@ -856,6 +823,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         header.addArrangedSubview(valueLabel)
 
         let slider = NSSlider(value: value, minValue: 0.4, maxValue: 1.0, target: self, action: #selector(changeAdjustableBlackOpacity(_:)))
+        slider.tag = target.rawValue
         slider.isContinuous = true
         slider.numberOfTickMarks = 0
         slider.controlSize = .small
@@ -871,11 +839,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     }
 
     @objc private func changeAdjustableBlackOpacity(_ sender: NSSlider) {
+        guard let target = ClockAppearanceTarget(rawValue: sender.tag) else { return }
         isAdjustingBlackOpacity = true
         adjustableOpacityUpdateWorkItem?.cancel()
 
         let clampedValue = max(0.4, min(1.0, sender.doubleValue))
-        updateMainAndWorldClocks(\.adjustableBlackOpacity, value: clampedValue)
+        updateAppearanceForMenu(target, \.adjustableBlackOpacity, value: clampedValue)
         sender.doubleValue = clampedValue
 
         if let container = sender.superview as? NSStackView,
@@ -894,115 +863,109 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
 
     // MARK: - Background Photo Actions
 
-    @objc private func clearBackgroundPhoto() {
-        settingsManager.updateMainClockProperty(\.backgroundPhotoID, value: nil as UUID?)
-    }
-
     @objc private func setBackgroundPhoto(_ sender: NSMenuItem) {
-        guard let photoID = sender.representedObject as? UUID else { return }
-        settingsManager.updateMainClockProperty(\.backgroundPhotoID, value: photoID)
+        guard let target = ClockAppearanceTarget(rawValue: sender.tag) else { return }
+        settingsManager.updateAppearance(for: target, \.backgroundPhotoID, value: sender.representedObject as? UUID)
     }
 
     @objc private func setBackgroundPhotoOpacity(_ sender: NSMenuItem) {
-        guard let opacity = sender.representedObject as? Double else { return }
-        settingsManager.updateMainClockProperty(\.backgroundPhotoOpacity, value: opacity)
+        guard let opacity = sender.representedObject as? Double,
+              let target = ClockAppearanceTarget(rawValue: sender.tag) else { return }
+        settingsManager.updateAppearance(for: target, \.backgroundPhotoOpacity, value: opacity)
     }
 
     @objc private func setBackgroundPhotoAspectMode(_ sender: NSMenuItem) {
-        guard let mode = sender.representedObject as? String else { return }
-        settingsManager.updateMainClockProperty(\.backgroundPhotoAspectMode, value: mode)
+        guard let mode = sender.representedObject as? String,
+              let target = ClockAppearanceTarget(rawValue: sender.tag) else { return }
+        settingsManager.updateAppearance(for: target, \.backgroundPhotoAspectMode, value: mode)
     }
 
-    // MARK: - Menu Builders
-
-    /// Shared Glass Style submenu used by both the status item menu and the clock context menu.
-    func makeGlassStyleMenu() -> NSMenu {
+    private func makeGlassStyleMenu(for target: ClockAppearanceTarget) -> NSMenu {
+        let settings = settingsManager.settings(for: target)
         let glassStyleMenu = NSMenu()
         glassStyleMenu.autoenablesItems = false
-        glassStyleMenu.addItem(glassStyleSelectionItem(title: "Liquid Glass", styleName: "liquid"))
-        glassStyleMenu.addItem(glassStyleSelectionItem(title: "Clear Glass", styleName: "clear"))
-        glassStyleMenu.addItem(glassStyleSelectionItem(title: "Black Glass", styleName: "black"))
-        glassStyleMenu.addItem(adjustableGlassStyleSelectionItem())
-        glassStyleMenu.addItem(NSMenuItem.separator())
-        glassStyleMenu.addItem(adjustableBlackOpacityMenuItem())
+        for style in ClockAppearanceOptions.glassStyles {
+            glassStyleMenu.addItem(glassStyleSelectionItem(
+                title: style.title, styleName: style.id, target: target, currentStyle: settings.glassStyle
+            ))
+        }
+        glassStyleMenu.addItem(.separator())
+        glassStyleMenu.addItem(adjustableBlackOpacityMenuItem(for: target, settings: settings))
         return glassStyleMenu
     }
 
-    /// Shared Background Photo submenu used by both the status item menu and potentially the clock context menu.
-    func makeBackgroundPhotoMenu() -> NSMenu {
+    private func makeBackgroundPhotoMenu(for target: ClockAppearanceTarget) -> NSMenu {
+        let settings = settingsManager.settings(for: target)
         let backgroundPhotoMenu = NSMenu()
         backgroundPhotoMenu.autoenablesItems = false
 
-        // "None" option to clear background
-        let noneItem = NSMenuItem(title: "None", action: #selector(clearBackgroundPhoto), keyEquivalent: "")
+        let noneItem = NSMenuItem(title: "None", action: #selector(setBackgroundPhoto(_:)), keyEquivalent: "")
         noneItem.target = self
-        noneItem.state = settingsManager.mainClockSettings.backgroundPhotoID == nil ? .on : .off
+        noneItem.tag = target.rawValue
+        noneItem.state = settings.backgroundPhotoID == nil ? .on : .off
         backgroundPhotoMenu.addItem(noneItem)
 
-        // Add available photos
-        if !photoWindowManager.savedPhotos.isEmpty {
-            backgroundPhotoMenu.addItem(NSMenuItem.separator())
+        if photoWindowManager.savedPhotos.isEmpty {
+            backgroundPhotoMenu.addItem(NSMenuItem(title: "No photos available", action: nil, keyEquivalent: ""))
+            let addPhotoItem = NSMenuItem(title: "Add Photo...", action: #selector(showPhotoPicker), keyEquivalent: "")
+            addPhotoItem.target = self
+            backgroundPhotoMenu.addItem(addPhotoItem)
+        } else {
+            backgroundPhotoMenu.addItem(.separator())
 
             for photo in photoWindowManager.savedPhotos {
                 let item = NSMenuItem(title: photo.displayName, action: #selector(setBackgroundPhoto(_:)), keyEquivalent: "")
                 item.representedObject = photo.id
                 item.target = self
-                item.state = settingsManager.mainClockSettings.backgroundPhotoID == photo.id ? .on : .off
+                item.tag = target.rawValue
+                item.state = settings.backgroundPhotoID == photo.id ? .on : .off
                 backgroundPhotoMenu.addItem(item)
             }
 
-            backgroundPhotoMenu.addItem(NSMenuItem.separator())
+            backgroundPhotoMenu.addItem(.separator())
 
-            // Opacity submenu
             let opacityMenu = NSMenu()
-            for opacity in [1.0, 0.8, 0.6, 0.4, 0.2] {
+            for opacity in ClockAppearanceOptions.photoOpacities {
                 let item = NSMenuItem(title: "\(Int(opacity * 100))%", action: #selector(setBackgroundPhotoOpacity(_:)), keyEquivalent: "")
                 item.representedObject = opacity
                 item.target = self
-                let currentOpacity = settingsManager.mainClockSettings.backgroundPhotoOpacity
-                item.state = abs(currentOpacity - opacity) < 0.001 ? .on : .off
+                item.tag = target.rawValue
+                item.state = abs(settings.backgroundPhotoOpacity - opacity) < 0.001 ? .on : .off
                 opacityMenu.addItem(item)
             }
             let opacityItem = NSMenuItem(title: "Opacity", action: nil, keyEquivalent: "")
             opacityItem.submenu = opacityMenu
             backgroundPhotoMenu.addItem(opacityItem)
 
-            // Display Mode submenu
             let displayModeMenu = NSMenu()
-            let fillItem = NSMenuItem(title: "Aspect Fill", action: #selector(setBackgroundPhotoAspectMode(_:)), keyEquivalent: "")
-            fillItem.representedObject = "fill"
-            fillItem.target = self
-            fillItem.state = settingsManager.mainClockSettings.backgroundPhotoAspectMode == "fill" ? .on : .off
-            displayModeMenu.addItem(fillItem)
-
-            let fitItem = NSMenuItem(title: "Aspect Fit", action: #selector(setBackgroundPhotoAspectMode(_:)), keyEquivalent: "")
-            fitItem.representedObject = "fit"
-            fitItem.target = self
-            fitItem.state = settingsManager.mainClockSettings.backgroundPhotoAspectMode == "fit" ? .on : .off
-            displayModeMenu.addItem(fitItem)
-
+            for mode in ClockAppearanceOptions.photoDisplayModes {
+                let item = NSMenuItem(title: mode.title, action: #selector(setBackgroundPhotoAspectMode(_:)), keyEquivalent: "")
+                item.representedObject = mode.id
+                item.target = self
+                item.tag = target.rawValue
+                item.state = settings.backgroundPhotoAspectMode == mode.id ? .on : .off
+                displayModeMenu.addItem(item)
+            }
             let displayModeItem = NSMenuItem(title: "Display Mode", action: nil, keyEquivalent: "")
             displayModeItem.submenu = displayModeMenu
             backgroundPhotoMenu.addItem(displayModeItem)
-        } else {
-            backgroundPhotoMenu.addItem(NSMenuItem(title: "No photos available", action: nil, keyEquivalent: ""))
-            let addPhotoItem = NSMenuItem(title: "Add Photo...", action: #selector(showPhotoPicker), keyEquivalent: "")
-            addPhotoItem.target = self
-            backgroundPhotoMenu.addItem(addPhotoItem)
         }
 
         return backgroundPhotoMenu
     }
 
-    /// Presents the Glass Style submenu at the current mouse location (used for the clock's context menu).
     @objc func showGlassStyleMenuFromContextMenu() {
-        popGlassStyleMenu(at: NSEvent.mouseLocation)
+        showGlassStyleMenu(for: .mainClock)
     }
 
-    private func popGlassStyleMenu(at location: NSPoint) {
-        let menu = makeGlassStyleMenu()
-        assignMenuTargets(menu)
-        menu.popUp(positioning: nil, at: location, in: nil)
+    @objc func showStudyTimerGlassStyleMenu() {
+        showGlassStyleMenu(for: .studyTimer)
+    }
+
+    /// Presents the same glass options and opacity slider from a widget's context menu.
+    private func showGlassStyleMenu(for target: ClockAppearanceTarget) {
+        let menu = makeGlassStyleMenu(for: target)
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 
     @objc private func snapWindowToPreset(_ sender: NSMenuItem) {

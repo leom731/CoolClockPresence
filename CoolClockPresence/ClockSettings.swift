@@ -10,7 +10,7 @@
 import Foundation
 
 /// Encapsulates all appearance settings for a clock window
-/// Allows each clock (main and world clocks) to have independent appearance
+/// Supports independent appearance for the main clock, world clocks, and study timer.
 struct ClockSettings: Codable, Equatable {
     var fontColorName: String
     var fontDesign: String
@@ -74,5 +74,15 @@ struct ClockSettings: Codable, Equatable {
         self.backgroundPhotoID = backgroundPhotoID
         self.backgroundPhotoAspectMode = backgroundPhotoAspectMode
         self.backgroundPhotoOpacity = backgroundPhotoOpacity
+    }
+
+    func hasSameBackdrop(as other: ClockSettings) -> Bool {
+        glassStyle == other.glassStyle
+            && (glassStyle != "adjustableBlack" || adjustableBlackOpacity == other.adjustableBlackOpacity)
+            && backgroundPhotoID == other.backgroundPhotoID
+            && (backgroundPhotoID == nil || (
+                backgroundPhotoOpacity == other.backgroundPhotoOpacity
+                    && backgroundPhotoAspectMode == other.backgroundPhotoAspectMode
+            ))
     }
 }
