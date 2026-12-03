@@ -33,33 +33,25 @@ struct SettingsView: View {
 
                     Section(header: Text("Font Color").font(.headline).frame(maxWidth: .infinity, alignment: .center)) {
                         VStack(alignment: .center, spacing: 4) {
-                            // Free colors
-                            colorButton(title: "White", colorName: "white")
-                            colorButton(title: "Green", colorName: "green")
+                            let premiumColors = ClockAppearanceOptions.premiumColors(for: appearanceTarget)
+                            ForEach(ClockAppearanceOptions.freeColors(for: appearanceTarget)) { color in
+                                colorButton(title: color.title, colorName: color.id)
+                            }
 
-                            // Premium colors
+                            Divider()
+
                             if purchaseManager.isPremium {
-                                Divider()
-                                colorButton(title: "Black", colorName: "black")
-                                colorButton(title: "Cyan", colorName: "cyan")
-                                colorButton(title: "Red", colorName: "red")
-                                colorButton(title: "Orange", colorName: "orange")
-                                colorButton(title: "Yellow", colorName: "yellow")
-                                colorButton(title: "Blue", colorName: "blue")
-                                colorButton(title: "Purple", colorName: "purple")
-                                colorButton(title: "Pink", colorName: "pink")
-                                colorButton(title: "Mint", colorName: "mint")
-                                colorButton(title: "Teal", colorName: "teal")
-                                colorButton(title: "Indigo", colorName: "indigo")
-                                    .padding(.bottom, 12)
+                                ForEach(premiumColors) { color in
+                                    colorButton(title: color.title, colorName: color.id)
+                                }
                             } else {
-                                Divider()
-                                Text("9 more colors available with Premium")
+                                Text("\(premiumColors.count) more colors available with Premium")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                                     .frame(maxWidth: .infinity, alignment: .center)
                             }
                         }
+                        .padding(.bottom, purchaseManager.isPremium ? 12 : 0)
                         .frame(maxWidth: .infinity)
                     }
 

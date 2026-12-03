@@ -17,13 +17,22 @@ enum ClockAppearanceOptions {
         }
     }
 
-    static let freeColors: [Option] = [.init("White", "white"), .init("Green", "green")]
-    static let premiumColors: [Option] = [
+    private static let orange = Option("Orange", "orange")
+    private static let freeColors: [Option] = [.init("White", "white"), .init("Green", "green")]
+    private static let premiumColors: [Option] = [
         .init("Black", "black"), .init("Cyan", "cyan"), .init("Red", "red"),
-        .init("Orange", "orange"), .init("Yellow", "yellow"), .init("Blue", "blue"),
+        orange, .init("Yellow", "yellow"), .init("Blue", "blue"),
         .init("Purple", "purple"), .init("Pink", "pink"), .init("Mint", "mint"),
         .init("Teal", "teal"), .init("Indigo", "indigo")
     ]
+    static func freeColors(for target: ClockAppearanceTarget) -> [Option] {
+        target == .studyTimer ? freeColors + [orange] : freeColors
+    }
+
+    static func premiumColors(for target: ClockAppearanceTarget) -> [Option] {
+        target == .studyTimer ? premiumColors.filter { $0.id != orange.id } : premiumColors
+    }
+
     static let fontDesigns: [Option] = [
         .init("Rounded (Default)", "rounded"), .init("Monospaced", "monospaced"),
         .init("Serif", "serif"), .init("Time Circuit (LED)", "led")
@@ -68,10 +77,10 @@ struct ClockAppearanceMenu: View {
     var body: some View {
         Menu("Appearance") {
             Menu("Font Color") {
-                ForEach(ClockAppearanceOptions.freeColors, content: fontColorButton)
+                ForEach(ClockAppearanceOptions.freeColors(for: target), content: fontColorButton)
                 if purchaseManager.isPremium {
                     Divider()
-                    ForEach(ClockAppearanceOptions.premiumColors, content: fontColorButton)
+                    ForEach(ClockAppearanceOptions.premiumColors(for: target), content: fontColorButton)
                 }
             }
 

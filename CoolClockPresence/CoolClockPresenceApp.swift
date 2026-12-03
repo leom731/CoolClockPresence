@@ -623,12 +623,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     private func makeAppearanceMenuItem(for target: ClockAppearanceTarget, isPremium: Bool) -> NSMenuItem {
         let settings = settingsManager.settings(for: target)
         let fontColorMenu = NSMenu()
-        for color in ClockAppearanceOptions.freeColors {
+        for color in ClockAppearanceOptions.freeColors(for: target) {
             fontColorMenu.addItem(makeFontColorMenuItem(color, target: target, currentColor: settings.fontColorName))
         }
         if isPremium {
             fontColorMenu.addItem(.separator())
-            for color in ClockAppearanceOptions.premiumColors {
+            for color in ClockAppearanceOptions.premiumColors(for: target) {
                 fontColorMenu.addItem(makeFontColorMenuItem(color, target: target, currentColor: settings.fontColorName))
             }
         }

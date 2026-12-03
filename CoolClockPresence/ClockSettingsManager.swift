@@ -30,6 +30,7 @@ final class ClockSettingsManager: ObservableObject {
         if let customStudyTimerSettings { return customStudyTimerSettings }
 
         var settings = mainClockSettings
+        settings.fontColorName = "orange"
         settings.clockOpacity = ClockSettings.default.clockOpacity
         return settings
     }
