@@ -9,6 +9,8 @@
 
 #if os(macOS)
 import SwiftUI
+import AppKit
+import Combine
 
 // MARK: - Blinking Colon Helper
 
@@ -381,27 +383,161 @@ struct BackgroundPhotoView: View {
 
 // MARK: - Resize Edge Indicators
 
-struct ResizeHoverIndicators: View {
-    @State private var mouseLocation: CGPoint = .zero
-    @State private var showResizeHints = false
+struct WindowHoverBehavior: ViewModifier {
+    let disappearsOnHover: Bool
+    let opacity: Double
+    var showsResizeIndicators = true
+    var isCommandKeyPressed: Binding<Bool>?
 
-    var body: some View {
-        GeometryReader { geometry in
-            HoverAndWindowController(
-                isHovering: .constant(false),
-                isCommandKeyPressed: .constant(false),
-                isPremium: false,
-                disappearOnHover: false,
-                mouseLocation: $mouseLocation,
-                showResizeHints: $showResizeHints
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    @State private var isHiddenByHover = false
+    @State private var resizeLocation: CGPoint?
 
-            if showResizeHints {
-                ResizeEdgeIndicators(size: geometry.size, mouseLocation: mouseLocation)
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if showsResizeIndicators, let resizeLocation {
+                    GeometryReader { geometry in
+                        ResizeEdgeIndicators(size: geometry.size, mouseLocation: resizeLocation)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
+            .opacity(isHiddenByHover && disappearsOnHover ? 0 : opacity)
+            .animation(.easeInOut(duration: 0.2), value: isHiddenByHover)
+            .animation(.easeInOut(duration: 0.2), value: opacity)
+            .overlay {
+                WindowHoverBridge(
+                    disappearsOnHover: disappearsOnHover,
+                    tracksResizeLocation: showsResizeIndicators,
+                    isHiddenByHover: $isHiddenByHover,
+                    resizeLocation: $resizeLocation,
+                    isCommandKeyPressed: isCommandKeyPressed
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+            }
+    }
+}
+
+private struct WindowHoverBridge: NSViewRepresentable {
+    let disappearsOnHover: Bool
+    let tracksResizeLocation: Bool
+    @Binding var isHiddenByHover: Bool
+    @Binding var resizeLocation: CGPoint?
+    let isCommandKeyPressed: Binding<Bool>?
+
+    func makeNSView(context: Context) -> WindowHoverView {
+        WindowHoverView()
+    }
+
+    func updateNSView(_ view: WindowHoverView, context: Context) {
+        view.disappearsOnHover = disappearsOnHover
+        view.tracksResizeLocation = tracksResizeLocation
+        view.isHiddenByHover = $isHiddenByHover
+        view.resizeLocation = $resizeLocation
+        view.isCommandKeyPressed = isCommandKeyPressed
+    }
+}
+
+final class WindowHoverView: NSView {
+    // A shared timer keeps non-key and click-through panels tracked.
+    private static let pointerUpdates = Timer.publish(
+        every: 1.0 / 30, tolerance: 0.01, on: .main, in: .common
+    ).autoconnect()
+
+    var disappearsOnHover = false
+    var tracksResizeLocation = false
+    var isHiddenByHover: Binding<Bool> = .constant(false)
+    var resizeLocation: Binding<CGPoint?> = .constant(nil)
+    var isCommandKeyPressed: Binding<Bool>?
+
+    private var pointerUpdates: AnyCancellable?
+    private var menuObservers = Set<AnyCancellable>()
+    private var menuTrackingDepth = 0
+    private var menuSettlesAt: TimeInterval = 0
+    private var hoverStartedAt: TimeInterval?
+    private var isPassingThrough = false
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let window, window !== newWindow {
+            pointerUpdates = nil
+            menuObservers.removeAll()
+            menuTrackingDepth = 0
+            menuSettlesAt = 0
+            hoverStartedAt = nil
+            if isPassingThrough {
+                window.ignoresMouseEvents = false
+                isPassingThrough = false
             }
         }
-        .allowsHitTesting(false)
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, pointerUpdates == nil else { return }
+
+        let center = NotificationCenter.default
+        center.publisher(for: NSMenu.didBeginTrackingNotification)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.menuTrackingDepth += 1
+                self.hoverStartedAt = nil
+            }
+            .store(in: &menuObservers)
+        center.publisher(for: NSMenu.didEndTrackingNotification)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.menuTrackingDepth = max(0, self.menuTrackingDepth - 1)
+                // Leave time for a submenu to start tracking.
+                self.menuSettlesAt = ProcessInfo.processInfo.systemUptime + 0.15
+            }
+            .store(in: &menuObservers)
+
+        pointerUpdates = Self.pointerUpdates.sink { [weak self] _ in
+            self?.updatePointer(
+                at: NSEvent.mouseLocation,
+                commandPressed: NSEvent.modifierFlags.contains(.command),
+                mouseButtonPressed: NSEvent.pressedMouseButtons != 0,
+                now: ProcessInfo.processInfo.systemUptime
+            )
+        }
+    }
+
+    func updatePointer(at point: CGPoint, commandPressed: Bool, mouseButtonPressed: Bool, now: TimeInterval) {
+        guard let window else { return }
+        let isOverWindow = window.isVisible && window.isOnActiveSpace && window.attachedSheet == nil
+            && window.frame.contains(point)
+            // A hidden panel is intentionally skipped by WindowServer's hit test.
+            && (isPassingThrough || NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) == window.windowNumber)
+
+        let canTrackHover = isOverWindow && menuTrackingDepth == 0 && now >= menuSettlesAt
+        let canHide = disappearsOnHover && canTrackHover && !commandPressed
+
+        if !canHide || (!isPassingThrough && mouseButtonPressed) {
+            hoverStartedAt = nil
+        } else if hoverStartedAt == nil {
+            hoverStartedAt = now
+        }
+
+        let shouldHide = hoverStartedAt.map { now - $0 >= 0.5 } ?? false
+        if isPassingThrough != shouldHide {
+            isPassingThrough = shouldHide
+            window.ignoresMouseEvents = shouldHide
+        }
+        if isHiddenByHover.wrappedValue != shouldHide {
+            isHiddenByHover.wrappedValue = shouldHide
+        }
+        if let isCommandKeyPressed, isCommandKeyPressed.wrappedValue != commandPressed {
+            isCommandKeyPressed.wrappedValue = commandPressed
+        }
+
+        let hintLocation = tracksResizeLocation && canTrackHover && !shouldHide
+            ? convert(window.convertPoint(fromScreen: point), from: nil)
+            : nil
+        if resizeLocation.wrappedValue != hintLocation {
+            resizeLocation.wrappedValue = hintLocation
+        }
     }
 }
 

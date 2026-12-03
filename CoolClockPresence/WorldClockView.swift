@@ -21,13 +21,10 @@ struct WorldClockView: View {
     @AppStorage("worldClockDimmed") private var isWorldClockDimmed: Bool = true
     @StateObject private var worldClockManager = WorldClockManager.shared
     @StateObject private var photoManager = PhotoWindowManager.shared
-    @State private var isHovering: Bool = false
     @State private var isCommandKeyPressed: Bool = false
     @StateObject private var purchaseManager = PurchaseManager.shared
     @State private var showingPurchaseSheet = false
     @State private var showingLocationPicker = false
-    @State private var mouseLocation: CGPoint = .zero
-    @State private var showResizeHints: Bool = false
     @State private var timelineRefresh: UUID = UUID()
     @State private var liveLocation: WorldClockLocation?
 
@@ -49,10 +46,6 @@ struct WorldClockView: View {
     private var glassStyle: String { currentLocation.settings.glassStyle }
     private var adjustableBlackOpacity: Double { currentLocation.settings.adjustableBlackOpacity }
     private var fontDesign: String { currentLocation.settings.fontDesign }
-    private var dockDragEnabled: Bool {
-        // Prevent dock-drag when the window is ignoring mouse events (disappear-on-hover)
-        isCommandKeyPressed && !(purchaseManager.isPremium && disappearOnHover && isHovering)
-    }
 
     private var appDelegate: AppDelegate? {
         NSApplication.shared.delegate as? AppDelegate
@@ -309,7 +302,7 @@ struct WorldClockView: View {
             .contentShape(Rectangle())
             .modifier(
                 DockDragModifier(
-                    isEnabled: dockDragEnabled,
+                    isEnabled: isCommandKeyPressed,
                     provider: {
                         let provider = NSItemProvider()
                         provider.registerDataRepresentation(forTypeIdentifier: "com.coolclock.worldclock", visibility: .all) { completion in
@@ -531,32 +524,13 @@ struct WorldClockView: View {
                 }
             }
         }
-        .overlay(
-            HoverAndWindowController(
-                isHovering: $isHovering,
-                isCommandKeyPressed: $isCommandKeyPressed,
-                isPremium: purchaseManager.isPremium,
-                disappearOnHover: disappearOnHover,
-                mouseLocation: $mouseLocation,
-                showResizeHints: $showResizeHints
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .allowsHitTesting(false)
-        )
-        .overlay(
-            GeometryReader { geometry in
-                if showResizeHints {
-                    ResizeEdgeIndicators(size: geometry.size, mouseLocation: mouseLocation)
-                }
-            }
-            .allowsHitTesting(false)
-        )
         .frame(minWidth: baseSize.width * 0.6, minHeight: baseSize.height * 0.6)
         .ignoresSafeArea()
-        .opacity((isHovering && !isCommandKeyPressed && purchaseManager.isPremium && disappearOnHover) ? 0 : clockOpacity)
-        .animation(.easeInOut(duration: 0.2), value: isHovering)
-        .animation(.easeInOut(duration: 0.2), value: isCommandKeyPressed)
-        .animation(.easeInOut(duration: 0.2), value: clockOpacity)
+        .modifier(WindowHoverBehavior(
+            disappearsOnHover: purchaseManager.isPremium && disappearOnHover,
+            opacity: clockOpacity,
+            isCommandKeyPressed: $isCommandKeyPressed
+        ))
         .onReceive(worldClockManager.$savedLocations) { locations in
             if let updated = locations.first(where: { $0.id == location.id }) {
                 liveLocation = updated

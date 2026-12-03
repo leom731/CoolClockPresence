@@ -537,19 +537,36 @@ struct StudyTimerBackdropBounds: PreferenceKey {
 }
 
 struct StudyTimerView: View {
+    static let disappearOnHoverKey = "studyTimer.disappearOnHover"
+
     let isDetached: Bool
+    @AppStorage(StudyTimerView.disappearOnHoverKey) private var disappearsOnHover = false
     @ObservedObject private var settingsManager = ClockSettingsManager.shared
+    @ObservedObject private var purchaseManager = PurchaseManager.shared
     private let manager = StudyTimerManager.shared
     @State private var selectedMinutes = StudyTimerManager.shared.selectedMinutes
     @State private var hasActiveSession = StudyTimerManager.shared.hasActiveSession
 
     var body: some View {
         let settings = settingsManager.studyTimerSettings
+        if isDetached {
+            timer(settings: settings)
+                .modifier(WindowHoverBehavior(
+                    disappearsOnHover: purchaseManager.isPremium && disappearsOnHover,
+                    opacity: settings.clockOpacity
+                ))
+        } else {
+            timer(settings: settings)
+                .opacity(settings.clockOpacity)
+        }
+    }
+
+    private func timer(settings: ClockSettings) -> some View {
         let hasIndependentBackdrop = !isDetached && (
             settings.clockOpacity < 1 || !settings.hasSameBackdrop(as: settingsManager.mainClockSettings)
         )
 
-        StudyTimerContentView(isDetached: isDetached, settings: settings)
+        return StudyTimerContentView(isDetached: isDetached, settings: settings)
             .background {
                 if isDetached {
                     ClockBackdrop(settings: settings)
@@ -561,7 +578,6 @@ struct StudyTimerView: View {
             .anchorPreference(key: StudyTimerBackdropBounds.self, value: .bounds) {
                 hasIndependentBackdrop ? $0 : nil
             }
-            .opacity(settings.clockOpacity)
             .contentShape(Rectangle())
             .onReceive(manager.$selectedMinutes.removeDuplicates()) { selectedMinutes = $0 }
             .onReceive(manager.$hasActiveSession.removeDuplicates()) { hasActiveSession = $0 }
@@ -577,17 +593,19 @@ struct StudyTimerView: View {
                 ClockAppearanceMenu(target: .studyTimer)
 
                 if isDetached {
+                    if purchaseManager.isPremium {
+                        Toggle("Disappear on Hover", isOn: $disappearsOnHover)
+                    } else {
+                        Button("Disappear on Hover 🔒 Premium") {
+                            NotificationCenter.default.post(name: NSNotification.Name("ShowPurchaseView"), object: nil)
+                        }
+                    }
                     Button("Attach to Main Clock") { manager.attach() }
                 } else {
                     Button("Separate from Main Clock") { manager.detach() }
                 }
                 Button("Close Study Timer") { manager.requestClose() }
                 Button("Reset Timer…") { manager.requestReset() }
-            }
-            .overlay {
-                if isDetached {
-                    ResizeHoverIndicators()
-                }
             }
     }
 }

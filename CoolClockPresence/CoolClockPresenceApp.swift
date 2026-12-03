@@ -431,6 +431,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             }
             studyMenu.addItem(NSMenuItem.separator())
             studyMenu.addItem(self.makeAppearanceMenuItem(for: .studyTimer, isPremium: isPremium))
+            if isPremium {
+                let hoverItem = NSMenuItem(
+                    title: "Disappear on Hover When Detached",
+                    action: #selector(self.toggleStudyTimerDisappearOnHover),
+                    keyEquivalent: ""
+                )
+                hoverItem.state = defaults.bool(forKey: StudyTimerView.disappearOnHoverKey) ? .on : .off
+                studyMenu.addItem(hoverItem)
+            } else {
+                studyMenu.addItem(NSMenuItem(
+                    title: "Disappear on Hover When Detached 🔒 Premium",
+                    action: #selector(self.showPurchaseView),
+                    keyEquivalent: ""
+                ))
+            }
             let placementTitle = self.studyTimerManager.isAttached ? "Separate from Main Clock" : "Attach to Main Clock"
             studyMenu.addItem(NSMenuItem(title: placementTitle, action: #selector(self.toggleStudyTimerAttachment), keyEquivalent: ""))
             studyMenu.addItem(NSMenuItem(title: "Show Study Timer", action: #selector(self.showStudyTimer), keyEquivalent: ""))
@@ -1667,6 +1682,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     }
 
     // MARK: - Study Timer
+
+    @objc private func toggleStudyTimerDisappearOnHover() {
+        let key = StudyTimerView.disappearOnHoverKey
+        defaults.set(!defaults.bool(forKey: key), forKey: key)
+    }
 
     @objc func testStudyTimerNotification() {
         guard !studyTimerManager.hasActiveSession else { return }

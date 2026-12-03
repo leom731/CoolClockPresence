@@ -24,10 +24,6 @@ struct PhotoWindowView: View {
     @StateObject private var photoManager = PhotoWindowManager.shared
     @StateObject private var worldClockManager = WorldClockManager.shared
     @StateObject private var settingsManager = ClockSettingsManager.shared
-    @State private var isHovering: Bool = false
-    @State private var isCommandKeyPressed: Bool = false
-    @State private var mouseLocation: CGPoint = .zero
-    @State private var showResizeHints: Bool = false
     @State private var hasMigratedPhotoSettings = false
 
     private var appDelegate: AppDelegate? {
@@ -78,31 +74,11 @@ struct PhotoWindowView: View {
         }
         .contentShape(Rectangle())
         .contextMenu { contextMenu }
-        .overlay(
-            HoverAndWindowController(
-                isHovering: $isHovering,
-                isCommandKeyPressed: $isCommandKeyPressed,
-                isPremium: purchaseManager.isPremium,
-                disappearOnHover: photoDisappearOnHover,
-                mouseLocation: $mouseLocation,
-                showResizeHints: $showResizeHints
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .allowsHitTesting(false)
-        )
-        .overlay(
-            GeometryReader { geometry in
-                if showResizeHints {
-                    ResizeEdgeIndicators(size: geometry.size, mouseLocation: mouseLocation)
-                }
-            }
-            .allowsHitTesting(false)
-        )
         .ignoresSafeArea()
-        .opacity((isHovering && !isCommandKeyPressed && purchaseManager.isPremium && photoDisappearOnHover) ? 0 : photoWindowOpacity)
-        .animation(.easeInOut(duration: 0.2), value: isHovering)
-        .animation(.easeInOut(duration: 0.2), value: isCommandKeyPressed)
-        .animation(.easeInOut(duration: 0.2), value: photoWindowOpacity)
+        .modifier(WindowHoverBehavior(
+            disappearsOnHover: purchaseManager.isPremium && photoDisappearOnHover,
+            opacity: photoWindowOpacity
+        ))
         .onAppear {
             migrateLegacyPhotoSettingsIfNeeded()
         }

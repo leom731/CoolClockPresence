@@ -10,10 +10,6 @@ struct UnifiedWorldClocksView: View {
     @AppStorage("worldClockDimmed") private var isWorldClockDimmed = true
     @State private var showingPicker = false
     @State private var showingPurchaseSheet = false
-    @State private var isHovering = false
-    @State private var isCommandKeyPressed = false
-    @State private var mouseLocation: CGPoint = .zero
-    @State private var showResizeHints = false
 
     private var locations: [WorldClockLocation] {
         manager.unifiedWindowLocationIDs.compactMap { id in
@@ -239,18 +235,12 @@ struct UnifiedWorldClocksView: View {
                     }
                 }
             }
-            .background(
-                HoverAndWindowController(
-                    isHovering: $isHovering,
-                    isCommandKeyPressed: $isCommandKeyPressed,
-                    isPremium: purchaseManager.isPremium,
-                    disappearOnHover: settings.disappearOnHover,
-                    mouseLocation: $mouseLocation,
-                    showResizeHints: $showResizeHints
-                )
-            )
         }
-        .opacity((isHovering && !isCommandKeyPressed && purchaseManager.isPremium && settings.disappearOnHover) ? 0 : settings.clockOpacity)
+        .modifier(WindowHoverBehavior(
+            disappearsOnHover: purchaseManager.isPremium && settings.disappearOnHover,
+            opacity: settings.clockOpacity,
+            showsResizeIndicators: false
+        ))
         .sheet(isPresented: $showingPicker) {
             WorldClockPickerView { location in
                 manager.addLocationToUnifiedWindow(location)
