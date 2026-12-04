@@ -27,6 +27,11 @@ struct StudyTimerPreset: Identifiable {
     static let all = rows.flatMap { $0 }
 }
 
+enum StudyBreakCadence: Int, CaseIterable {
+    case every30Minutes = 30
+    case every60Minutes = 60
+}
+
 private final class StudyTimerPromptPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
@@ -34,8 +39,10 @@ private final class StudyTimerPromptPanel: NSPanel {
 /// Holds the study session so it keeps running when the view moves between windows.
 final class StudyTimerManager: ObservableObject {
     static let shared = StudyTimerManager()
+    private static let breakCadenceKey = "studyTimer.breakCadence"
 
     @Published private(set) var selectedMinutes = 30
+    @Published private(set) var breakCadence: StudyBreakCadence
     @Published private(set) var studySecondsRemaining = 30 * 60
     @Published private(set) var intervalSecondsRemaining = 30 * 60
     @Published private(set) var isBreak = false
@@ -48,9 +55,9 @@ final class StudyTimerManager: ObservableObject {
         }
     }
 
-    private let focusMinutes = 25
     let breakMinutes = 5
     private let minimumFinalStudyMinutes = 30
+    private var focusMinutes: Int { breakCadence.rawValue - breakMinutes }
     private var focusInterval: Int { isNotificationTest ? 10 : focusMinutes * 60 }
     private var breakInterval: Int { isNotificationTest ? 5 : breakMinutes * 60 }
     private var timer: Timer?
@@ -63,12 +70,14 @@ final class StudyTimerManager: ObservableObject {
     private var hasSentTestNotification = false
 
     private init() {
-        isAttached = UserDefaults.standard.object(forKey: "studyTimerAttached") as? Bool ?? true
+        let defaults = UserDefaults.standard
+        isAttached = defaults.object(forKey: "studyTimerAttached") as? Bool ?? true
+        breakCadence = StudyBreakCadence(rawValue: defaults.integer(forKey: Self.breakCadenceKey)) ?? .every30Minutes
     }
 
     private var plannedBreakCount: Int {
         // Budget full study-and-break cycles before the uninterrupted final block.
-        max(0, (selectedMinutes - minimumFinalStudyMinutes) / (focusMinutes + breakMinutes))
+        max(0, (selectedMinutes - minimumFinalStudyMinutes) / breakCadence.rawValue)
     }
 
     private var plannedStudySeconds: Int {
@@ -76,7 +85,7 @@ final class StudyTimerManager: ObservableObject {
     }
 
     private var finalStudyBlockMinutes: Int {
-        selectedMinutes - plannedBreakCount * (focusMinutes + breakMinutes)
+        selectedMinutes - plannedBreakCount * breakCadence.rawValue
     }
 
     var studyBlocks: [Int] {
@@ -98,6 +107,13 @@ final class StudyTimerManager: ObservableObject {
         selectedMinutes = minutes
         reset()
         return true
+    }
+
+    func selectBreakCadence(_ cadence: StudyBreakCadence) {
+        guard !hasActiveSession, cadence != breakCadence else { return }
+        breakCadence = cadence
+        UserDefaults.standard.set(cadence.rawValue, forKey: Self.breakCadenceKey)
+        reset()
     }
 
     func startOrPause() {
@@ -701,6 +717,24 @@ private struct StudyTimerContentView: View {
                             }
                         }
                     }
+                }
+
+                HStack(spacing: 6) {
+                    Text("Breaks every")
+                        .font(.system(size: 11))
+                        .foregroundStyle(fontColor.opacity(0.85))
+
+                    Picker("Breaks every", selection: Binding(
+                        get: { manager.breakCadence },
+                        set: manager.selectBreakCadence
+                    )) {
+                        ForEach(StudyBreakCadence.allCases, id: \.self) { cadence in
+                            Text("\(cadence.rawValue) min").tag(cadence)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
                 }
 
                 VStack(spacing: 3) {
