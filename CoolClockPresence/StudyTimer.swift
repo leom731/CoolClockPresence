@@ -652,7 +652,6 @@ struct StudyTimerDurationMenuItems: View {
 }
 
 private struct StudyTimerContentView: View {
-    @State private var contentSize = CGSize(width: 240, height: 116)
     @StateObject private var manager = StudyTimerManager.shared
     @Environment(\.colorScheme) private var colorScheme
     let isDetached: Bool
@@ -671,10 +670,6 @@ private struct StudyTimerContentView: View {
 
     private var fontColor: Color { settings.appearanceColor }
 
-    private func scale(for size: CGSize) -> CGFloat {
-        min(size.width / max(1, contentSize.width), size.height / max(1, contentSize.height))
-    }
-
     var body: some View {
         GeometryReader { geometry in
             let inset = isDetached ? ResizeEdgeIndicators.hitThickness : 8
@@ -684,20 +679,17 @@ private struct StudyTimerContentView: View {
             )
 
             Color.clear
-                .overlay(alignment: .topLeading) {
-                    let contentScale = scale(for: availableSize)
+                .overlay {
                     timerContent()
                         .fixedSize()
-                        .onGeometryChange(for: CGSize.self) { $0.size } action: {
-                            contentSize = $0
+                        // Keep measured sizes out of layout state while AppKit resizes the window.
+                        .visualEffect { effect, content in
+                            let scale = min(
+                                availableSize.width / max(1, content.size.width),
+                                availableSize.height / max(1, content.size.height)
+                            )
+                            return effect.scaleEffect(scale)
                         }
-                        .scaleEffect(contentScale, anchor: .topLeading)
-                        .frame(
-                            width: contentSize.width * contentScale,
-                            height: contentSize.height * contentScale,
-                            alignment: .topLeading
-                        )
-                        .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
                 }
         }
     }
