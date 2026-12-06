@@ -1736,7 +1736,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         }
 
         let panel = ActivatingPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 300, height: 190),
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 312),
             styleMask: [.borderless, .nonactivatingPanel, .resizable],
             backing: .buffered,
             defer: false

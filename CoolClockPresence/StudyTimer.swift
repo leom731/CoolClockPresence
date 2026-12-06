@@ -92,6 +92,10 @@ final class StudyTimerManager: ObservableObject {
         Array(repeating: focusMinutes, count: plannedBreakCount) + [finalStudyBlockMinutes]
     }
 
+    var canChooseBreakCadence: Bool {
+        !hasActiveSession && selectedMinutes >= minimumFinalStudyMinutes + StudyBreakCadence.every30Minutes.rawValue
+    }
+
     var hasStarted: Bool {
         hasActiveSession || studySecondsRemaining == 0
     }
@@ -110,7 +114,7 @@ final class StudyTimerManager: ObservableObject {
     }
 
     func selectBreakCadence(_ cadence: StudyBreakCadence) {
-        guard !hasActiveSession, cadence != breakCadence else { return }
+        guard canChooseBreakCadence, cadence != breakCadence else { return }
         breakCadence = cadence
         UserDefaults.standard.set(cadence.rawValue, forKey: Self.breakCadenceKey)
         reset()
@@ -705,7 +709,9 @@ private struct StudyTimerContentView: View {
                     ForEach(StudyTimerPreset.rows.indices, id: \.self) { row in
                         HStack(spacing: 8) {
                             ForEach(StudyTimerPreset.rows[row]) { preset in
-                                durationButton(preset.minutes, title: preset.buttonTitle)
+                                selectionButton(preset.buttonTitle, isSelected: manager.selectedMinutes == preset.minutes) {
+                                    manager.selectDuration(preset.minutes)
+                                }
                             }
                         }
                     }
@@ -715,19 +721,19 @@ private struct StudyTimerContentView: View {
                     Text("Breaks every")
                         .font(.system(size: 11))
                         .foregroundStyle(fontColor.opacity(0.85))
+                        .accessibilityHidden(true)
 
-                    Picker("Breaks every", selection: Binding(
-                        get: { manager.breakCadence },
-                        set: manager.selectBreakCadence
-                    )) {
-                        ForEach(StudyBreakCadence.allCases, id: \.self) { cadence in
-                            Text("\(cadence.rawValue) min").tag(cadence)
+                    ForEach(StudyBreakCadence.allCases, id: \.self) { cadence in
+                        selectionButton("\(cadence.rawValue) min", isSelected: manager.breakCadence == cadence) {
+                            manager.selectBreakCadence(cadence)
                         }
                     }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .controlSize(.small)
                 }
+                .disabled(!manager.canChooseBreakCadence)
+                .saturation(manager.canChooseBreakCadence ? 1 : 0)
+                .opacity(manager.canChooseBreakCadence ? 1 : 0.5)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Breaks every")
 
                 VStack(spacing: 3) {
                     let blocks = manager.studyBlocks
@@ -820,13 +826,13 @@ private struct StudyTimerContentView: View {
         String(format: "%d:%02d:%02d", seconds / 3600, (seconds / 60) % 60, seconds % 60)
     }
 
-    private func durationButton(_ minutes: Int, title: String) -> some View {
-        let isSelected = manager.selectedMinutes == minutes
-        return Button {
-            manager.selectDuration(minutes)
-        } label: {
+    private func selectionButton(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 4) {
-                if isSelected { Image(systemName: "checkmark") }
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .accessibilityHidden(true)
+                }
                 Text(title).fixedSize()
             }
             .font(.system(size: 11, weight: .semibold))
