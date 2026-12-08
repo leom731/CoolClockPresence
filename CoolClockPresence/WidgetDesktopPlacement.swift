@@ -23,9 +23,11 @@ final class WidgetDesktopPlacement {
 
         // Reorder the window so AppKit applies the new membership on the current Space.
         let wasVisible = window.isVisible
+        let wasKey = window.isKeyWindow
         if wasVisible { window.orderOut(nil) }
         applyCollectionBehavior(to: window)
         if wasVisible { window.orderFrontRegardless() }
+        if wasKey { window.makeKey() }
     }
 
     private func applyCollectionBehavior(to window: NSWindow) {
@@ -45,6 +47,7 @@ struct StayOnThisDesktopMenuItem: View {
                 get: { placement.staysOnThisDesktop },
                 set: placement.setStayOnThisDesktop
             ))
+            .keyboardShortcut("l", modifiers: .command)
         }
     }
 }

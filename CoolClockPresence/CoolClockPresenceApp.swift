@@ -76,6 +76,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     var studyTimerWindow: NSPanel?
     private let defaults = UserDefaults.standard
     private var statusItem: NSStatusItem?
+    private var desktopPlacementShortcutMonitor: Any?
     private var lastKnownWindowPresetValue: String?
     private var isApplyingPositionPreset = false
     private var isAdjustingBlackOpacity = false
@@ -171,6 +172,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
 
         // Setup Menu Bar Extra (status bar item)
         setupMenuBarExtra()
+
+        desktopPlacementShortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift, .function])
+            guard modifiers == .command,
+                  event.charactersIgnoringModifiers?.lowercased() == "l",
+                  let panel = NSApp.keyWindow as? ActivatingPanel,
+                  let placement = panel.desktopPlacement else { return event }
+
+            if !event.isARepeat {
+                placement.setStayOnThisDesktop(!placement.staysOnThisDesktop)
+            }
+            return nil
+        }
 
         NotificationCenter.default.addObserver(
             self,
@@ -269,6 +283,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         [.banner, .list, .sound]
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if let desktopPlacementShortcutMonitor {
+            NSEvent.removeMonitor(desktopPlacementShortcutMonitor)
+        }
     }
 
     /// Registers bundled fonts so the LED style renders even if not installed on the Mac.
@@ -1372,7 +1392,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         panel.titleVisibility = .hidden  // Keep hidden as in original
         panel.titlebarAppearsTransparent = true
         panel.hidesOnDeactivate = false
-        panel.becomesKeyOnlyIfNeeded = true  // Non-activating panel keeps fullscreen compatibility
         panel.isRestorable = false  // Disable window restoration to fix className error
 
         // Set size constraints
@@ -1393,7 +1412,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
 
         // Set SwiftUI content
         let contentView = ClockPresenceView()
-            .environment(WidgetDesktopPlacement(for: panel, id: "main"))
+            .environment(panel.configureDesktopPlacement(id: "main"))
         let hostingView = NSHostingView(rootView: contentView)
         panel.contentView = hostingView
 
@@ -1743,7 +1762,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         )
         panel.title = "Study Timer"
         panel.activatesAppOnClick = false
-        panel.becomesKeyOnlyIfNeeded = true
         panel.isFloatingPanel = true
         panel.level = settingsManager.mainClockSettings.alwaysOnTop ? .floating : .normal
         panel.backgroundColor = .clear
@@ -1757,7 +1775,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
 
         let contentView = NSView(frame: NSRect(origin: .zero, size: panel.frame.size))
         let timerView = StudyTimerView(isDetached: true)
-            .environment(WidgetDesktopPlacement(for: panel, id: "study-timer"))
+            .environment(panel.configureDesktopPlacement(id: "study-timer"))
         let hostingView = NSHostingView(rootView: timerView)
         hostingView.frame = contentView.bounds
         hostingView.autoresizingMask = [.width, .height]
@@ -1899,7 +1917,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.hidesOnDeactivate = false
-        panel.becomesKeyOnlyIfNeeded = true
         panel.isRestorable = false
         panel.contentMinSize = CGSize(width: 168, height: 80)
         panel.contentMaxSize = CGSize(width: 616, height: 720)
@@ -1909,7 +1926,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         panel.standardWindowButton(.zoomButton)?.isHidden = true
 
         let clocksView = UnifiedWorldClocksView()
-            .environment(WidgetDesktopPlacement(for: panel, id: displayRole))
+            .environment(panel.configureDesktopPlacement(id: displayRole))
         let hostingView = NSHostingView(rootView: clocksView)
         panel.contentView = hostingView
         hostingView.wantsLayer = true
@@ -1979,7 +1996,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.hidesOnDeactivate = false
-        panel.becomesKeyOnlyIfNeeded = true
         panel.isRestorable = false
 
         // Set size constraints
@@ -2000,7 +2016,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
 
         // Create the world clock view
         let worldClockView = WorldClockView(location: location, timeZone: timeZone)
-            .environment(WidgetDesktopPlacement(for: panel, id: displayRole))
+            .environment(panel.configureDesktopPlacement(id: displayRole))
         let hostingView = NSHostingView(rootView: worldClockView)
         panel.contentView = hostingView
 
@@ -2161,7 +2177,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.hidesOnDeactivate = false
-        panel.becomesKeyOnlyIfNeeded = true
         panel.isRestorable = false
 
         panel.contentMinSize = CGSize(width: 180, height: 180)
@@ -2178,7 +2193,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         }
 
         let photoView = PhotoWindowView(photo: photo, image: image)
-            .environment(WidgetDesktopPlacement(for: panel, id: "photo-\(photo.id.uuidString)"))
+            .environment(panel.configureDesktopPlacement(id: "photo-\(photo.id.uuidString)"))
         let hostingView = NSHostingView(rootView: photoView)
         panel.contentView = hostingView
 
@@ -2249,6 +2264,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
 
 private final class ActivatingPanel: NSPanel {
     var activatesAppOnClick = true
+    private(set) var desktopPlacement: WidgetDesktopPlacement?
+
+    func configureDesktopPlacement(id: String) -> WidgetDesktopPlacement {
+        let placement = WidgetDesktopPlacement(for: self, id: id)
+        desktopPlacement = placement
+        // A click gives the widget keyboard focus while it remains a nonactivating panel.
+        becomesKeyOnlyIfNeeded = false
+        return placement
+    }
 
     private enum ResizeRegion {
         case none, left, right, top, bottom, topLeft, topRight, bottomLeft, bottomRight
@@ -2307,7 +2331,7 @@ private final class ActivatingPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool {
-        activatesAppOnClick
+        desktopPlacement?.staysOnThisDesktop == true ? isOnActiveSpace : true
     }
 
     override var acceptsMouseMovedEvents: Bool {

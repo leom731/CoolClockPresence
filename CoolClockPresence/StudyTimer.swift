@@ -219,17 +219,19 @@ final class StudyTimerManager: ObservableObject {
         }
     }
 
-    /// Confirms user-initiated dismissal, then hides the timer wherever it is shown.
+    /// Hides the timer wherever it is shown, asking for confirmation during an active session.
     func requestClose() {
         let wasAttached = isAttached
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = wasAttached ? "Remove Study Timer from the main clock?" : "Close Study Timer?"
-        alert.informativeText = "Your timer progress will be preserved. You can show it again from the menu bar."
-        alert.addButton(withTitle: wasAttached ? "Remove" : "Close")
-        alert.addButton(withTitle: "Cancel")
+        if hasActiveSession {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = wasAttached ? "Remove Study Timer from the main clock?" : "Close Study Timer?"
+            alert.informativeText = "Your timer progress will be preserved. You can show it again from the menu bar."
+            alert.addButton(withTitle: wasAttached ? "Remove" : "Close")
+            alert.addButton(withTitle: "Cancel")
 
-        guard runPositionedModal(alert) == .alertFirstButtonReturn else { return }
+            guard runPositionedModal(alert) == .alertFirstButtonReturn else { return }
+        }
 
         if wasAttached {
             isAttached = false
