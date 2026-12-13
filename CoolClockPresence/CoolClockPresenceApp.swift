@@ -468,11 +468,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             }
             let placementTitle = self.studyTimerManager.isAttached ? "Separate from Main Clock" : "Attach to Main Clock"
             studyMenu.addItem(NSMenuItem(title: placementTitle, action: #selector(self.toggleStudyTimerAttachment), keyEquivalent: ""))
-            studyMenu.addItem(NSMenuItem(title: "Show Study Timer", action: #selector(self.showStudyTimer), keyEquivalent: ""))
-            studyMenu.addItem(NSMenuItem(title: "Close Study Timer", action: #selector(self.requestCloseStudyTimer), keyEquivalent: ""))
-            studyMenu.addItem(NSMenuItem(title: "Reset Study Timer…", action: #selector(self.requestResetStudyTimer), keyEquivalent: ""))
-            studyMenu.addItem(NSMenuItem(title: "Test Study Timer (10s Study / 5s Break)", action: #selector(self.testStudyTimerNotification), keyEquivalent: ""))
-            let studyItem = NSMenuItem(title: "Study Timer", action: nil, keyEquivalent: "")
+            studyMenu.addItem(NSMenuItem(title: StudyTimerTitles.show, action: #selector(self.showStudyTimer), keyEquivalent: ""))
+            studyMenu.addItem(NSMenuItem(title: StudyTimerTitles.close, action: #selector(self.requestCloseStudyTimer), keyEquivalent: ""))
+            studyMenu.addItem(NSMenuItem(title: StudyTimerTitles.reset, action: #selector(self.requestResetStudyTimer), keyEquivalent: ""))
+            studyMenu.addItem(NSMenuItem(title: StudyTimerTitles.test, action: #selector(self.testStudyTimerNotification), keyEquivalent: ""))
+            let studyItem = NSMenuItem(title: StudyTimerTitles.menu, action: nil, keyEquivalent: "")
             studyItem.submenu = studyMenu
             menu.addItem(studyItem)
 
@@ -1760,7 +1760,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             backing: .buffered,
             defer: false
         )
-        panel.title = "Study Timer"
+        panel.title = StudyTimerTitles.window
         panel.activatesAppOnClick = false
         panel.isFloatingPanel = true
         panel.level = settingsManager.mainClockSettings.alwaysOnTop ? .floating : .normal
@@ -1775,6 +1775,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
 
         let contentView = NSView(frame: NSRect(origin: .zero, size: panel.frame.size))
         let timerView = StudyTimerView(isDetached: true)
+            .environment(StudyTimerWindowLayout(panel: panel))
             .environment(panel.configureDesktopPlacement(id: "study-timer"))
         let hostingView = NSHostingView(rootView: timerView)
         hostingView.frame = contentView.bounds

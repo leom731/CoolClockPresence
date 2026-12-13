@@ -4,6 +4,15 @@ import AppKit
 import Combine
 import UserNotifications
 
+enum StudyTimerTitles {
+    static let window = "Work/Study"
+    static let menu = "Work/Study Timer"
+    static let show = "Open Timer"
+    static let close = "Close Timer"
+    static let reset = "Reset Timer…"
+    static let test = "Test Timer (10s Study / 5s Break)"
+}
+
 struct StudyTimerPreset: Identifiable {
     let minutes: Int
     let menuTitle: String
@@ -101,8 +110,8 @@ final class StudyTimerManager: ObservableObject {
     }
 
     var phaseTitle: String {
-        if studySecondsRemaining == 0 { return "Complete" }
-        return isBreak ? "Break" : "Study"
+        if studySecondsRemaining == 0 { return "COMPLETE" }
+        return isBreak ? "BREAK" : StudyTimerTitles.window
     }
 
     @discardableResult
@@ -461,7 +470,7 @@ final class StudyTimerManager: ObservableObject {
             backing: .buffered,
             defer: false
         )
-        panel.title = "Study Timer"
+        panel.title = StudyTimerTitles.window
         panel.level = .floating
         panel.collectionBehavior = [.moveToActiveSpace, .transient, .ignoresCycle, .fullScreenAuxiliary]
         panel.hidesOnDeactivate = false
@@ -558,6 +567,50 @@ struct StudyTimerBackdropBounds: PreferenceKey {
     }
 }
 
+/// Only the separate timer panel changes height when it loses keyboard focus.
+@Observable
+final class StudyTimerWindowLayout: NSObject, NSWindowDelegate {
+    @ObservationIgnored private weak var panel: NSPanel?
+    @ObservationIgnored private var expandedHeight: CGFloat?
+    private(set) var isKey: Bool
+
+    init(panel: NSPanel) {
+        self.panel = panel
+        isKey = panel.isKeyWindow
+        super.init()
+        panel.delegate = self
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) { isKey = true }
+    func windowDidResignKey(_ notification: Notification) { isKey = false }
+
+    func fit(compactContent: CGSize?, removedHeight: CGFloat) {
+        guard let panel else { return }
+        var frame = panel.frame
+        let height: CGFloat
+        if let size = compactContent {
+            // Always scale from the user's expanded size, including across phase changes.
+            let fullHeight = expandedHeight ?? frame.height
+            expandedHeight = fullHeight
+            let padding = 2 * ResizeEdgeIndicators.hitThickness
+            let scale = min(
+                (frame.width - padding) / max(1, size.width),
+                (fullHeight - padding) / (size.height + removedHeight)
+            )
+            height = ceil(size.height * scale) + padding
+        } else {
+            guard let expandedHeight else { return }
+            height = expandedHeight
+            self.expandedHeight = nil
+        }
+
+        guard frame.height != height else { return }
+        frame.origin.y = frame.maxY - height
+        frame.size.height = height
+        panel.setFrame(frame, display: true)
+    }
+}
+
 struct StudyTimerView: View {
     static let disappearOnHoverKey = "studyTimer.disappearOnHover"
 
@@ -626,8 +679,8 @@ struct StudyTimerView: View {
                 } else {
                     Button("Separate from Main Clock") { manager.detach() }
                 }
-                Button("Close Study Timer") { manager.requestClose() }
-                Button("Reset Timer…") { manager.requestReset() }
+                Button(StudyTimerTitles.close) { manager.requestClose() }
+                Button(StudyTimerTitles.reset) { manager.requestReset() }
             }
     }
 }
@@ -660,8 +713,11 @@ struct StudyTimerDurationMenuItems: View {
 private struct StudyTimerContentView: View {
     @StateObject private var manager = StudyTimerManager.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(StudyTimerWindowLayout.self) private var windowLayout: StudyTimerWindowLayout?
     let isDetached: Bool
     let settings: ClockSettings
+    private let contentSpacing: CGFloat = 8
+    private let controlSpacing: CGFloat = 6
 
     private var nextPhase: String {
         if manager.isBreak {
@@ -678,6 +734,7 @@ private struct StudyTimerContentView: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let compact = manager.hasActiveSession && windowLayout?.isKey == false
             let inset = isDetached ? ResizeEdgeIndicators.hitThickness : 8
             let availableSize = CGSize(
                 width: max(0, geometry.size.width - 2 * inset),
@@ -686,8 +743,15 @@ private struct StudyTimerContentView: View {
 
             Color.clear
                 .overlay {
-                    timerContent()
+                    timerContent(compact: compact)
                         .fixedSize()
+                        // Measure only the unscaled stack, independent of the panel's frame.
+                        .onGeometryChange(for: CGSize?.self) { content in
+                            compact ? content.size : nil
+                        } action: { size in
+                            let spacing = manager.isBreak ? controlSpacing : contentSpacing
+                            windowLayout?.fit(compactContent: size, removedHeight: StudyTimerResetSlider.height + spacing)
+                        }
                         // Keep measured sizes out of layout state while AppKit resizes the window.
                         .visualEffect { effect, content in
                             let scale = min(
@@ -700,10 +764,10 @@ private struct StudyTimerContentView: View {
         }
     }
 
-    private func timerContent() -> some View {
-        VStack(spacing: 8) {
+    private func timerContent(compact: Bool) -> some View {
+        VStack(spacing: contentSpacing) {
             if !manager.hasStarted {
-                Text("STUDY TIMER")
+                Text(StudyTimerTitles.window)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(fontColor.opacity(0.9))
 
@@ -761,7 +825,7 @@ private struct StudyTimerContentView: View {
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             } else {
-                Text(manager.isNotificationTest ? "TEST · \(manager.phaseTitle.uppercased())" : manager.phaseTitle.uppercased())
+                Text(manager.isNotificationTest ? "TEST · \(manager.phaseTitle)" : manager.phaseTitle)
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .foregroundStyle(fontColor.opacity(0.85))
 
@@ -769,6 +833,8 @@ private struct StudyTimerContentView: View {
 
                 Text(manager.isNotificationTest ? "10 s study · 5 s break · repeats" : "Study time left: \(formatStudyTime(manager.studySecondsRemaining))")
                     .font(.system(size: 11, weight: .medium, design: .rounded))
+                    // Keep the compact panel's width-based scale stable as the seconds change.
+                    .monospacedDigit()
                     .foregroundStyle(fontColor.opacity(0.75))
 
                 if manager.studySecondsRemaining > 0 {
@@ -778,25 +844,31 @@ private struct StudyTimerContentView: View {
                 }
             }
 
-            VStack(spacing: 6) {
-                HStack(spacing: 12) {
-                    Button(manager.isRunning ? "Pause" : (manager.hasStarted ? "Resume" : "Start")) {
-                        manager.startOrPause()
-                    }
-                    .buttonStyle(.borderedProminent)
+            if !compact || manager.isBreak {
+                VStack(spacing: controlSpacing) {
+                    if !compact { sessionControls }
 
-                    if manager.hasStarted {
-                        StudyTimerResetSlider(onRequestReset: manager.requestReset)
+                    if manager.isBreak {
+                        Button("Skip Break") { manager.skipBreak() }
+                            .buttonStyle(.bordered)
                     }
                 }
-
-                if manager.isBreak {
-                    Button("Skip Break") { manager.skipBreak() }
-                        .buttonStyle(.bordered)
-                }
+                .font(.system(size: 13))
+                .controlSize(.small)
             }
-            .font(.system(size: 13))
-            .controlSize(.small)
+        }
+    }
+
+    private var sessionControls: some View {
+        HStack(spacing: 12) {
+            Button(manager.isRunning ? "Pause" : (manager.hasStarted ? "Resume" : "Start")) {
+                manager.startOrPause()
+            }
+            .buttonStyle(.borderedProminent)
+
+            if manager.hasStarted {
+                StudyTimerResetSlider(onRequestReset: manager.requestReset)
+            }
         }
     }
 
@@ -852,11 +924,12 @@ private struct StudyTimerContentView: View {
 private struct StudyTimerResetSlider: View {
     let onRequestReset: () -> Void
 
+    static let height: CGFloat = 28
     private let trackWidth: CGFloat = 142
-    private let handleSize: CGFloat = 24
     private let inset: CGFloat = 2
     @GestureState private var offset: CGFloat = 0
 
+    private var handleSize: CGFloat { Self.height - 2 * inset }
     private var travel: CGFloat { trackWidth - handleSize - 2 * inset }
 
     var body: some View {
@@ -902,7 +975,7 @@ private struct StudyTimerResetSlider: View {
                 )
                 .offset(x: inset + offset)
         }
-        .frame(width: trackWidth, height: handleSize + 2 * inset)
+        .frame(width: trackWidth, height: Self.height)
         .coordinateSpace(name: "studyTimerResetTrack")
         .environment(\.layoutDirection, .leftToRight)
         .animation(offset == 0 ? .easeOut(duration: 0.18) : nil, value: offset)

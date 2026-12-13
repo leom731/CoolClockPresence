@@ -460,7 +460,7 @@ struct ClockPresenceView: View {
                     }
                 }
 
-                Menu("Study Timer") {
+                Menu(StudyTimerTitles.menu) {
                     StudyTimerDurationMenuItems(hasActiveSession: hasActiveStudySession, selectDuration: selectStudyDuration)
 
                     Divider()
@@ -470,20 +470,19 @@ struct ClockPresenceView: View {
                     Button(studyTimerManager.isAttached ? "Separate from Main Clock" : "Attach to Main Clock") {
                         performMenuAction(#selector(AppDelegate.toggleStudyTimerAttachment))
                     }
-                    Button("Show Study Timer") {
+                    Button(StudyTimerTitles.show) {
                         performMenuAction(#selector(AppDelegate.showStudyTimer))
                     }
-                    Button("Close Study Timer") {
+                    Button(StudyTimerTitles.close) {
                         studyTimerManager.requestClose()
                     }
-                    Button("Reset Study Timer…") {
+                    Button(StudyTimerTitles.reset) {
                         studyTimerManager.requestReset()
                     }
-                    let testTitle = "Test Study Timer (10s Study / 5s Break)"
                     if hasActiveStudySession {
-                        Text(testTitle)
+                        Text(StudyTimerTitles.test)
                     } else {
-                        Button(testTitle) {
+                        Button(StudyTimerTitles.test) {
                             performMenuAction(#selector(AppDelegate.testStudyTimerNotification))
                         }
                     }
