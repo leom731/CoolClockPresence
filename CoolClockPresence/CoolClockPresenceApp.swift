@@ -1710,9 +1710,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     @objc func testStudyTimerNotification() {
         guard !studyTimerManager.hasActiveSession else { return }
         showStudyTimer()
-        Task {
-            await studyTimerManager.startNotificationTest()
-        }
+        studyTimerManager.startNotificationTest()
     }
 
     @objc private func startStudyTimer(_ sender: NSMenuItem) {

@@ -70,6 +70,7 @@ final class StudyTimerManager: ObservableObject {
     private var focusInterval: Int { isNotificationTest ? 10 : focusMinutes * 60 }
     private var breakInterval: Int { isNotificationTest ? 5 : breakMinutes * 60 }
     private var timer: Timer?
+    private var promptPanel: StudyTimerPromptPanel?
     private var completionPanel: NSPanel?
     private let countdownSound = NSSound(named: NSSound.Name("Ping"))
     // C, E, G, then a longer high C to resolve the phrase.
@@ -116,64 +117,82 @@ final class StudyTimerManager: ObservableObject {
 
     @discardableResult
     func selectDuration(_ minutes: Int) -> Bool {
-        guard !hasActiveSession else { return false }
+        guard !hasActiveSession, !focusExistingPrompt() else { return false }
         selectedMinutes = minutes
         reset()
         return true
     }
 
     func selectBreakCadence(_ cadence: StudyBreakCadence) {
-        guard canChooseBreakCadence, cadence != breakCadence else { return }
+        guard canChooseBreakCadence, cadence != breakCadence, !focusExistingPrompt() else { return }
         breakCadence = cadence
         UserDefaults.standard.set(cadence.rawValue, forKey: Self.breakCadenceKey)
         reset()
     }
 
     func startOrPause() {
-        if studySecondsRemaining == 0 { reset() }
-        if !isRunning { showNotificationSetupOnce() }
-        isRunning.toggle()
+        guard !focusExistingPrompt() else { return }
         if isRunning {
-            hasActiveSession = true
-            beginTicking()
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
-        } else {
+            isRunning = false
             stopTicking()
+            return
+        }
+        if studySecondsRemaining == 0 { reset() }
+        afterNotificationSetup { [weak self] in
+            self?.start()
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         }
     }
 
-    func startNotificationTest() async {
-        guard !hasActiveSession else { return }
-        showNotificationSetupOnce()
+    private func start() {
+        isRunning = true
+        hasActiveSession = true
+        beginTicking()
+    }
+
+    func startNotificationTest() {
+        guard !hasActiveSession, !focusExistingPrompt() else { return }
+        afterNotificationSetup { [weak self] in
+            Task { await self?.beginNotificationTest() }
+        }
+    }
+
+    private func beginNotificationTest() async {
         do {
             let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
             NSLog("Study Timer: notification test starting; permission granted: %@", String(granted))
         } catch {
             NSLog("Study Timer: notification permission request failed: %@", String(describing: error))
         }
-        guard !hasActiveSession else { return }
+        guard !hasActiveSession, promptPanel == nil else { return }
         reset()
         isNotificationTest = true
         studySecondsRemaining = focusInterval
         intervalSecondsRemaining = focusInterval
-        startOrPause()
+        start()
     }
 
-    private func showNotificationSetupOnce() {
+    private func afterNotificationSetup(_ proceed: @escaping () -> Void) {
         let key = "studyTimerNotificationSetupShownV1"
         let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: key) else { return }
-        defaults.set(true, forKey: key)
+        if defaults.bool(forKey: key) {
+            proceed()
+            return
+        }
 
-        let alert = NSAlert()
-        alert.messageText = "Study Timer Notifications"
-        alert.informativeText = """
-        Click Allow when macOS asks so you can hear and see when your study timer finishes, even with the clock window closed.
+        presentPrompt(
+            title: "Timer Notifications",
+            message: """
+            Click Allow when macOS asks so you can hear and see when your timer finishes, even with the clock window closed.
 
-        If you previously denied permission or no prompt appears, open System Settings → Notifications → CoolClockPresence. Turn on Allow Notifications, select Banners or Alerts, and enable Play sound for notification.
-        """
-        alert.addButton(withTitle: "Continue")
-        _ = runPositionedModal(alert)
+            If you previously denied permission or no prompt appears, open System Settings → Notifications → CoolClockPresence. Turn on Allow Notifications, select Banners or Alerts, and enable Play sound for notification.
+            """,
+            actionTitle: "Continue",
+            showsCancel: false
+        ) {
+            defaults.set(true, forKey: key)
+            proceed()
+        }
     }
 
     private func reset() {
@@ -188,19 +207,18 @@ final class StudyTimerManager: ObservableObject {
     }
 
     func requestReset() {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = "Reset Study Timer?"
-        alert.informativeText = "Your current timer progress will be lost."
-        alert.addButton(withTitle: "Reset")
-        alert.addButton(withTitle: "Cancel")
-
-        guard runPositionedModal(alert, allowsDefaultAction: false) == .alertFirstButtonReturn else { return }
-        reset()
+        presentPrompt(
+            title: "Reset Timer?",
+            message: "Your current timer progress will be lost.",
+            actionTitle: "Reset",
+            allowsDefaultAction: false
+        ) { [weak self] in
+            self?.reset()
+        }
     }
 
     func skipBreak() {
-        guard isBreak else { return }
+        guard isBreak, !focusExistingPrompt() else { return }
         isBreak = false
         intervalSecondsRemaining = nextStudyInterval()
     }
@@ -211,11 +229,13 @@ final class StudyTimerManager: ObservableObject {
     }
 
     func attach() {
+        guard !focusExistingPrompt() else { return }
         isAttached = true
         NotificationCenter.default.post(name: .closeStudyTimerWindow, object: nil)
     }
 
     func detach() {
+        guard !focusExistingPrompt() else { return }
         isAttached = false
         NotificationCenter.default.post(name: .openStudyTimerWindow, object: nil)
     }
@@ -230,54 +250,71 @@ final class StudyTimerManager: ObservableObject {
 
     /// Hides the timer wherever it is shown, asking for confirmation during an active session.
     func requestClose() {
-        let wasAttached = isAttached
-        if hasActiveSession {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = wasAttached ? "Remove Study Timer from the main clock?" : "Close Study Timer?"
-            alert.informativeText = "Your timer progress will be preserved. You can show it again from the menu bar."
-            alert.addButton(withTitle: wasAttached ? "Remove" : "Close")
-            alert.addButton(withTitle: "Cancel")
-
-            guard runPositionedModal(alert) == .alertFirstButtonReturn else { return }
+        guard hasActiveSession else {
+            if !focusExistingPrompt() { closeTimer() }
+            return
         }
-
-        if wasAttached {
-            isAttached = false
+        presentPrompt(
+            title: isAttached ? "Remove Timer from the main clock?" : "Close Timer?",
+            message: "Your timer progress will be preserved. You can show it again from the menu bar.",
+            actionTitle: isAttached ? "Remove" : "Close"
+        ) { [weak self] in
+            self?.closeTimer()
         }
+    }
+
+    private func closeTimer() {
+        if isAttached { isAttached = false }
         NotificationCenter.default.post(name: .closeStudyTimerWindow, object: nil)
     }
 
-    /// Keeps modal alerts fully on-screen and, whenever space allows, out from under
-    /// the app's floating clocks and utility windows.
-    private func runPositionedModal(_ alert: NSAlert, allowsDefaultAction: Bool = true) -> NSApplication.ModalResponse {
-        guard NSApp.modalWindow == nil else { return .cancel }
+    private func focusExistingPrompt() -> Bool {
+        guard let promptPanel else { return false }
+        promptPanel.makeKeyAndOrderFront(nil)
+        return true
+    }
+
+    /// Keep the clock's menus, including Quit, available while the timer waits for a choice.
+    private func presentPrompt(
+        title: String,
+        message: String,
+        actionTitle: String,
+        showsCancel: Bool = true,
+        allowsDefaultAction: Bool = true,
+        onConfirm: @escaping () -> Void
+    ) {
+        guard !focusExistingPrompt() else { return }
         let alertWindow = StudyTimerPromptPanel(
             contentRect: .zero,
-            styleMask: [.titled, .fullSizeContentView],
+            styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
-        alertWindow.title = alert.messageText
+        alertWindow.title = title
         alertWindow.titleVisibility = .hidden
         alertWindow.titlebarAppearsTransparent = true
         alertWindow.isReleasedWhenClosed = false
         alertWindow.hidesOnDeactivate = false
         alertWindow.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        let buttons = alert.buttons.map(\.title)
+        let finish: (Bool) -> Void = { [weak self, weak alertWindow] confirmed in
+            guard let self, let alertWindow, self.promptPanel === alertWindow else { return }
+            alertWindow.orderOut(nil)
+            self.promptPanel = nil
+            if confirmed { onConfirm() }
+        }
         let content = NSHostingView(rootView: VStack(alignment: .leading, spacing: 14) {
-            Text(alert.messageText)
+            Text(title)
                 .font(.headline)
-            Text(alert.informativeText)
+            Text(message)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                if buttons.count > 1 {
-                    Button(buttons[1]) { NSApp.stopModal(withCode: .alertSecondButtonReturn) }
+                if showsCancel {
+                    Button("Cancel") { finish(false) }
                         .keyboardShortcut(.cancelAction)
                 }
-                Button(buttons[0]) { NSApp.stopModal(withCode: .alertFirstButtonReturn) }
+                Button(actionTitle) { finish(true) }
                     .keyboardShortcut(allowsDefaultAction ? .defaultAction : nil)
             }
         }
@@ -286,7 +323,7 @@ final class StudyTimerManager: ObservableObject {
         alertWindow.contentView = content
         alertWindow.setContentSize(content.fittingSize)
 
-        guard let screen = alertScreen(for: alertWindow) else { return .cancel }
+        guard let screen = alertScreen(for: alertWindow) else { return }
         let visibleFrame = screen.visibleFrame.insetBy(dx: 16, dy: 16)
         let occupiedFrames = NSApp.windows.compactMap { window -> NSRect? in
             guard window !== alertWindow,
@@ -309,10 +346,9 @@ final class StudyTimerManager: ObservableObject {
             .max() ?? clockLevel
         alertWindow.level = NSWindow.Level(rawValue: max(clockLevel, highestAppWindowLevel) + 1)
         alertWindow.setFrame(targetFrame, display: false)
+        promptPanel = alertWindow
         alertWindow.orderFrontRegardless()
         alertWindow.makeKey()
-        defer { alertWindow.orderOut(nil) }
-        return NSApp.runModal(for: alertWindow)
     }
 
     private func alertScreen(for window: NSWindow) -> NSScreen? {
@@ -425,7 +461,7 @@ final class StudyTimerManager: ObservableObject {
         NSLog("Study Timer: countdown completed")
 
         let content = UNMutableNotificationContent()
-        content.title = isNotificationTest ? "Study timer test" : "Study session complete"
+        content.title = isNotificationTest ? "Timer test" : "Study session complete"
         content.body = isNotificationTest
             ? "The first 10-second study block finished. A 5-second break follows."
             : "You completed your \(selectedMinutes)-minute study session."
@@ -718,6 +754,7 @@ private struct StudyTimerContentView: View {
     let settings: ClockSettings
     private let contentSpacing: CGFloat = 8
     private let controlSpacing: CGFloat = 6
+    private let sessionControlsHeight: CGFloat = 28
 
     private var nextPhase: String {
         if manager.isBreak {
@@ -750,7 +787,7 @@ private struct StudyTimerContentView: View {
                             compact ? content.size : nil
                         } action: { size in
                             let spacing = manager.isBreak ? controlSpacing : contentSpacing
-                            windowLayout?.fit(compactContent: size, removedHeight: StudyTimerResetSlider.height + spacing)
+                            windowLayout?.fit(compactContent: size, removedHeight: sessionControlsHeight + spacing)
                         }
                         // Keep measured sizes out of layout state while AppKit resizes the window.
                         .visualEffect { effect, content in
@@ -807,11 +844,11 @@ private struct StudyTimerContentView: View {
                     let totalMinutes = manager.selectedMinutes
 
                     if breakCount > 1, let firstBlock = blocks.first, let finalBlock = blocks.last {
-                        Text("Study plan · \(breakCount) × \(firstBlock) min + \(finalBlock) min")
+                        Text("Work/Study plan · \(breakCount) × \(firstBlock) min + \(finalBlock) min")
                             .fontWeight(.semibold)
                     } else {
                         let blockDurations = blocks.map(String.init).joined(separator: " + ")
-                        Text("Study plan · \(blockDurations) min")
+                        Text("Work/Study plan · \(blockDurations) min")
                             .fontWeight(.semibold)
                     }
                     if breakCount > 0 {
@@ -864,12 +901,14 @@ private struct StudyTimerContentView: View {
             Button(manager.isRunning ? "Pause" : (manager.hasStarted ? "Resume" : "Start")) {
                 manager.startOrPause()
             }
-            .buttonStyle(.borderedProminent)
 
             if manager.hasStarted {
-                StudyTimerResetSlider(onRequestReset: manager.requestReset)
+                Button("Reset", action: manager.requestReset)
+                    .accessibilityHint("Asks for confirmation before resetting the timer.")
             }
         }
+        .buttonStyle(.borderedProminent)
+        .frame(height: manager.hasStarted ? sessionControlsHeight : nil)
     }
 
     @ViewBuilder
@@ -917,73 +956,6 @@ private struct StudyTimerContentView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-}
-
-private struct StudyTimerResetSlider: View {
-    let onRequestReset: () -> Void
-
-    static let height: CGFloat = 28
-    private let trackWidth: CGFloat = 142
-    private let inset: CGFloat = 2
-    @GestureState private var offset: CGFloat = 0
-
-    private var handleSize: CGFloat { Self.height - 2 * inset }
-    private var travel: CGFloat { trackWidth - handleSize - 2 * inset }
-
-    var body: some View {
-        ZStack(alignment: .leading) {
-            Capsule()
-                .fill(Color.primary.opacity(0.12))
-
-            Capsule()
-                .fill(Color.primary.opacity(0.10))
-                .frame(width: offset + handleSize + 2 * inset)
-                .opacity(offset > 0 ? 1 : 0)
-
-            Text("Drag right to reset")
-                .font(.system(size: 11, weight: .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.9)
-                .frame(maxWidth: .infinity)
-                .padding(.leading, handleSize + 2 * inset)
-                .padding(.trailing, 8)
-                .opacity(1 - offset / travel)
-
-            Image(systemName: offset == travel ? "checkmark" : "arrow.right")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Color.primary.opacity(0.85))
-                .frame(width: handleSize, height: handleSize)
-                .background(Color.primary.opacity(0.22), in: Circle())
-                .overlay {
-                    Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-                .contentShape(Circle())
-                .gesture(
-                    DragGesture(minimumDistance: 5, coordinateSpace: .named("studyTimerResetTrack"))
-                        .updating($offset) { value, offset, _ in
-                            offset = min(max(value.translation.width, 0), travel)
-                        }
-                        .onEnded { value in
-                            if value.translation.width >= travel, abs(value.translation.height) <= handleSize {
-                                // Let SwiftUI finish the drag before the modal starts its event loop.
-                                DispatchQueue.main.async { onRequestReset() }
-                            }
-                        }
-                )
-                .offset(x: inset + offset)
-        }
-        .frame(width: trackWidth, height: Self.height)
-        .coordinateSpace(name: "studyTimerResetTrack")
-        .environment(\.layoutDirection, .leftToRight)
-        .animation(offset == 0 ? .easeOut(duration: 0.18) : nil, value: offset)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Reset Timer")
-        .accessibilityHint("Activate to confirm a timer reset.")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(.default, onRequestReset)
     }
 }
 #endif

@@ -27,7 +27,7 @@ struct SettingsView: View {
                 Form {
                     Picker("Appearance for", selection: $appearanceTarget) {
                         Text("Main Clock").tag(ClockAppearanceTarget.mainClock)
-                        Text("Study Timer").tag(ClockAppearanceTarget.studyTimer)
+                        Text("Timer").tag(ClockAppearanceTarget.studyTimer)
                     }
                     .pickerStyle(.segmented)
 
