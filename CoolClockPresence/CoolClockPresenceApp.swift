@@ -286,6 +286,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        studyTimerManager.reminders.update(nil)
         if let desktopPlacementShortcutMonitor {
             NSEvent.removeMonitor(desktopPlacementShortcutMonitor)
         }
@@ -2320,8 +2321,15 @@ private final class ActivatingPanel: NSPanel {
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            let isContextClick = event.type == .rightMouseDown
+                || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
             if activatesAppOnClick {
                 NSApp.activate(ignoringOtherApps: true)
+            } else if isContextClick, attachedSheet == nil, let contentView,
+                      let menu = contentView.menu(for: event) {
+                // Anchor SwiftUI's menu to the first click even when another display has focus.
+                NSMenu.popUpContextMenu(menu, with: event, for: contentView)
+                return
             }
         default:
             break

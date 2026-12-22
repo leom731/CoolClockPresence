@@ -48,8 +48,13 @@ Yes! The clock can be placed on any monitor and will remember its position.
 ### Does the clock appear on all desktops/Spaces?
 Yes! The clock is visible across all macOS Spaces and desktops automatically.
 
+### How do I get timer alerts on my iPhone or Apple Watch?
+Turn on iCloud Reminders on your Mac and iPhone using the same Apple Account. Allow Reminders notifications on iPhone and mirror them on Apple Watch. In CoolClockPresence, open **Settings → Timer**, turn on **Notify on iPhone and Apple Watch**, and grant Reminders access. With the timer idle, choose **Send Test Reminder in 2 Minutes**. The 10-second timer test is Mac-only.
+
+The app schedules break and session-end alerts in the CoolClockPresence list. It marks alerts complete after five minutes while running. Pausing, resetting or quitting cancels future alerts. Resume or skip a break to update the schedule. Last-minute changes may take time to sync.
+
 ### Does this app require internet?
-No! CoolClockPresence runs completely offline and does not require an internet connection.
+Local clocks and timers work offline. Syncing reminders between devices needs an internet connection.
 
 ---
 

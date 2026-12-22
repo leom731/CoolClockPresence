@@ -41,8 +41,8 @@ EASY TO USE
 
 PRIVACY FOCUSED
 • No tracking or analytics
-• No internet required
-• Runs completely offline
+• Local clocks and timers work offline
+• Optional timer alerts sync through iCloud Reminders
 
 Download now and keep time with style!
 ```
@@ -122,5 +122,5 @@ Beautiful floating glass clock with 13+ colors, battery display, and smart auto-
 
 ## 📧 Contact & Support
 Support Email: (Add your email here)
-Privacy Policy: "CoolClockPresence does not collect any data. No tracking, no analytics, completely offline."
+Privacy Policy: "The developer does not collect your data. Optional timer alerts sync through your iCloud Reminders account."
 Copyright: © 2025 Leo Manderico

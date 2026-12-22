@@ -69,6 +69,8 @@ final class StudyTimerManager: ObservableObject {
     private var focusMinutes: Int { breakCadence.rawValue - breakMinutes }
     private var focusInterval: Int { isNotificationTest ? 10 : focusMinutes * 60 }
     private var breakInterval: Int { isNotificationTest ? 5 : breakMinutes * 60 }
+    let reminders = StudyTimerReminders()
+    private var schedule: StudyTimerSchedule?
     private var timer: Timer?
     private var promptPanel: StudyTimerPromptPanel?
     private var completionPanel: NSPanel?
@@ -77,7 +79,6 @@ final class StudyTimerManager: ObservableObject {
     private lazy var completionSound = makeChime(notes: [(261.63, 0.14), (329.63, 0.14), (392.00, 0.16), (523.25, 0.42)])
     private lazy var breakEndSound = makeChime(notes: [(523.25, 0.16), (392.00, 0.32)])
     @Published private(set) var isNotificationTest = false
-    private var hasSentTestNotification = false
 
     private init() {
         let defaults = UserDefaults.standard
@@ -133,6 +134,7 @@ final class StudyTimerManager: ObservableObject {
     func startOrPause() {
         guard !focusExistingPrompt() else { return }
         if isRunning {
+            if !isNotificationTest { tick() }
             isRunning = false
             stopTicking()
             return
@@ -183,7 +185,7 @@ final class StudyTimerManager: ObservableObject {
         presentPrompt(
             title: "Timer Notifications",
             message: """
-            Click Allow when macOS asks so you can hear and see when your timer finishes, even with the clock window closed.
+            Click Allow when macOS asks to get notified when each break begins and when your session ends, even with the clock window closed.
 
             If you previously denied permission or no prompt appears, open System Settings → Notifications → CoolClockPresence. Turn on Allow Notifications, select Banners or Alerts, and enable Play sound for notification.
             """,
@@ -198,7 +200,6 @@ final class StudyTimerManager: ObservableObject {
     private func reset() {
         stopTicking()
         isNotificationTest = false
-        hasSentTestNotification = false
         isRunning = false
         isBreak = false
         studySecondsRemaining = plannedStudySeconds
@@ -221,6 +222,7 @@ final class StudyTimerManager: ObservableObject {
         guard isBreak, !focusExistingPrompt() else { return }
         isBreak = false
         intervalSecondsRemaining = nextStudyInterval()
+        if isRunning { beginTicking() }
     }
 
     private func nextStudyInterval() -> Int {
@@ -409,8 +411,19 @@ final class StudyTimerManager: ObservableObject {
     }
 
     private func beginTicking() {
-        stopTicking()
-        let newTimer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+        timer?.invalidate()
+        let now = Date()
+        if !isNotificationTest {
+            schedule = StudyTimerSchedule(
+                startingAt: now,
+                studyBlocks: studyBlocks,
+                studySecondsRemaining: studySecondsRemaining,
+                breakSecondsRemaining: isBreak ? intervalSecondsRemaining : 0,
+                breakMinutes: breakMinutes
+            )
+            reminders.update(schedule)
+        }
+        let newTimer = Timer(fire: now.addingTimeInterval(1), interval: 1, repeats: true) { [weak self] _ in
             DispatchQueue.main.async { self?.tick() }
         }
         RunLoop.main.add(newTimer, forMode: .common)
@@ -420,51 +433,64 @@ final class StudyTimerManager: ObservableObject {
     private func stopTicking() {
         timer?.invalidate()
         timer = nil
+        if schedule != nil {
+            schedule = nil
+            reminders.update(nil)
+        }
     }
 
     private func tick() {
         guard isRunning else { return }
+        let previousBreak = isBreak
+        let previousInterval = intervalSecondsRemaining
 
-        intervalSecondsRemaining = max(0, intervalSecondsRemaining - 1)
-        if !isBreak {
-            studySecondsRemaining = max(0, studySecondsRemaining - 1)
+        if let schedule {
+            let countdown = schedule.countdown(at: Date())
+            intervalSecondsRemaining = countdown.interval
+            if countdown.study != studySecondsRemaining { studySecondsRemaining = countdown.study }
+            if countdown.isBreak != isBreak { isBreak = countdown.isBreak }
+        } else if isNotificationTest {
+            // The short, repeating notification test runs only on the Mac.
+            intervalSecondsRemaining -= 1
+            if intervalSecondsRemaining == 0 {
+                isBreak.toggle()
+                studySecondsRemaining = focusInterval
+                intervalSecondsRemaining = isBreak ? breakInterval : focusInterval
+            } else if !isBreak {
+                studySecondsRemaining = intervalSecondsRemaining
+            }
         }
 
-        if (1...3).contains(intervalSecondsRemaining) {
+        if previousInterval != intervalSecondsRemaining && (1...3).contains(intervalSecondsRemaining) {
             playTimerSound(countdownSound)
         }
-
-        if studySecondsRemaining == 0 && !isNotificationTest {
+        if studySecondsRemaining == 0 {
             isRunning = false
             stopTicking()
             hasActiveSession = false
-            notifySessionComplete()
-        } else if intervalSecondsRemaining == 0 {
-            isBreak.toggle()
-            if isNotificationTest { studySecondsRemaining = focusInterval }
-            intervalSecondsRemaining = isBreak ? breakInterval : nextStudyInterval()
+            notifyStudyBlockComplete()
+        } else if previousBreak != isBreak {
             if isBreak {
-                if isNotificationTest && !hasSentTestNotification {
-                    hasSentTestNotification = true
-                    notifySessionComplete()
-                } else {
-                    playTimerSound(completionSound)
-                }
+                notifyStudyBlockComplete()
             } else {
                 playTimerSound(breakEndSound)
             }
         }
     }
 
-    private func notifySessionComplete() {
+    private func notifyStudyBlockComplete() {
         playTimerSound(completionSound)
-        NSLog("Study Timer: countdown completed")
 
         let content = UNMutableNotificationContent()
-        content.title = isNotificationTest ? "Timer test" : "Study session complete"
-        content.body = isNotificationTest
-            ? "The first 10-second study block finished. A 5-second break follows."
-            : "You completed your \(selectedMinutes)-minute study session."
+        if isBreak {
+            let studyLength = isNotificationTest ? "\(focusInterval)-second" : "\(focusMinutes)-minute"
+            let breakLength = isNotificationTest ? "\(breakInterval)-second" : "\(breakMinutes)-minute"
+            content.title = isNotificationTest ? "Timer test" : "Time for a break"
+            content.body = "Your \(studyLength) study block is complete. Take a \(breakLength) break."
+        } else {
+            content.title = "Study session complete"
+            content.body = "You completed your \(selectedMinutes)-minute study session."
+        }
         let request = UNNotificationRequest(
             identifier: UUID().uuidString,
             content: content,
@@ -481,13 +507,8 @@ final class StudyTimerManager: ObservableObject {
                settings.alertStyle != .none {
                 do {
                     try await center.add(request)
-                    try? await Task.sleep(for: .seconds(2))
-                    let delivered = await center.deliveredNotifications()
-                    if delivered.contains(where: { $0.request.identifier == request.identifier }) {
-                        NSLog("Study Timer: notification found in Notification Center")
-                        return
-                    }
-                    NSLog("Study Timer: notification missing from Notification Center; showing fallback")
+                    // A quickly dismissed notification is no longer in the delivered list.
+                    return
                 } catch {
                     NSLog("Could not deliver study timer notification: %@", error.localizedDescription)
                 }

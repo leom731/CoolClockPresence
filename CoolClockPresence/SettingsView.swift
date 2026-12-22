@@ -174,6 +174,11 @@ struct SettingsView: View {
                 Label("Settings", systemImage: "gearshape.fill")
             }
 
+            TimerNotificationSettings()
+                .tabItem {
+                    Label("Timer", systemImage: "timer")
+                }
+
             // Premium Tab
             if !purchaseManager.isPremium {
                 VStack(spacing: 20) {
@@ -282,6 +287,61 @@ struct SettingsView: View {
             get: { appearanceSettings[keyPath: keyPath] },
             set: { updateAppearance(keyPath, value: $0) }
         )
+    }
+}
+
+private struct TimerNotificationSettings: View {
+    @ObservedObject private var reminders = StudyTimerManager.shared.reminders
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Notify on iPhone and Apple Watch", isOn: Binding(
+                    get: { reminders.isEnabled },
+                    set: { reminders.setEnabled($0) }
+                ))
+                .disabled(reminders.isRequestingAccess)
+
+                Text("Get an alert when each break starts and your session ends. Mac notifications stay on. The 10-second test runs only on this Mac.")
+                    .foregroundStyle(.secondary)
+
+                if reminders.isRequestingAccess {
+                    ProgressView("Waiting for Reminders access…")
+                        .controlSize(.small)
+                } else if let issue = reminders.issue {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(issue, systemImage: "exclamationmark.triangle")
+                        if reminders.isEnabled {
+                            Button("Try Again") { reminders.setEnabled(true) }
+                        }
+                    }
+                } else if reminders.isEnabled {
+                    TimelineView(.explicit([Date()] + reminders.scheduledDates)) { context in
+                        if let next = reminders.scheduledDates.first(where: { $0 > context.date }) {
+                            if next == reminders.testDate {
+                                LabeledContent("Test at \(next.formatted(date: .omitted, time: .standard))") {
+                                    Button("Cancel Test") { reminders.toggleTest() }
+                                }
+                            } else {
+                                LabeledContent("Next reminder", value: next.formatted(date: .omitted, time: .standard))
+                            }
+                        } else {
+                            Button("Send Test Reminder in 2 Minutes") { reminders.toggleTest() }
+                        }
+                    }
+                }
+            } header: {
+                Text("Work/Study Timer")
+            }
+
+            Section("iCloud Reminders") {
+                Text("Full Reminders access lets the timer manage alerts in a separate CoolClockPresence list. Pausing, resetting or quitting cancels upcoming alerts.")
+                Text("Turn on iCloud Reminders on your Mac and iPhone with the same Apple Account. Allow Reminders notifications on iPhone and mirror them on Apple Watch.")
+                Text("Apple usually alerts one device at a time. Last-minute changes may take time to sync.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 
